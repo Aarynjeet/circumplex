@@ -4,7 +4,7 @@ This is a guided tour of the codebase. Each section takes a file in the order
 data flows through it, explains it chunk by chunk, and plugs in concrete
 numbers. Where a number comes from a real run it is marked **(real)**. Toy
 numbers chosen to make the arithmetic visible are marked **(toy)**. Every toy
-calculation was checked in Python. Numbers that need the GPU runs are `TBD`.
+calculation was checked in Python. See the [Kaggle report](results/README.md) for the validated runs.
 
 Contents
 
@@ -96,7 +96,10 @@ WHY THE FUCK IS BAYLESS ISOING	2	eezlygj
 That's text, the label ids `"2"` (anger), and the comment id. Multi-label rows look
 like `...\t0,27\t...`. `load_goemotions` parses each split into a `Split`
 dataclass and **checks the sizes** against the official 43,410 / 5,426 / 5,427,
-so a silently truncated download can't slip through.
+so a silently truncated download can't slip through. The forward filter then removes
+normalized text seen in earlier splits. The cleaned counts are 43,410 / 5,377 / 5,379.
+The original TF-IDF score of 0.471 used the original test split. This walkthrough
+uses the cleaned scores below.
 
 ### 2.3 Multi-hot (`multi_hot`)
 
@@ -144,9 +147,12 @@ The text: **"Thank you so much, this made my day!"**
 Below is a **real trace** from `scripts/trace_example.py --untrained-bilstm`: the
 real vocabulary, but **untrained (random, seed 0) weights**. The shapes and ids
 are exactly what training sees. The output values are meaningless *because the
-model hasn't learned anything yet*, which is itself instructive. The trained
-version of this trace is `TBD`, produced by the Kaggle notebook into
-`runs/traces.txt`.
+model hasn't learned anything yet*, which is itself instructive. The [trained traces](results/traces.txt)
+include every score and threshold. For this sentence, training changed the attention
+weight on “thank” from about 0.105 to 0.763. The trained Kaggle BiLSTM selected
+gratitude (logit 6.3229, probability 0.99821, threshold 0.38) and joy (logit −1.2098,
+probability 0.22974, threshold 0.16). A negative logit can still clear a low threshold.
+Compare this with the untrained trace below.
 
 ```
 tokens        : ['thank', 'you', 'so', 'much', ',', 'this', 'made', 'my', 'day', '!']
@@ -193,20 +199,23 @@ We write the head ourselves (rather than `AutoModelForSequenceClassification`)
 so that the exact vector used for prediction is also the one we probe (RQ3) and
 attribute (IG).
 
-Shapes for roberta-base (the token ids are `TBD`, from `runs/traces.txt`, since
-the RoBERTa tokenizer couldn't be downloaded in the build sandbox):
+The same input through the full seed-42 model gave this [trained trace](results/traces.txt).
 
+```text
+tokens        <s> Thank Ġyou Ġso Ġmuch , Ġthis Ġmade Ġmy Ġday ! </s>
+token ids     [0, 13987, 47, 98, 203, 6, 42, 156, 127, 183, 328, 2]
+word embeds   (1, 12, 768)
+hidden states 13 x (1, 12, 768)
+<s> vector    (1, 768)
+logits        (1, 28)
+gratitude     logit 4.5621    probability 0.98967   threshold 0.52   selected
+joy           logit -3.6298   probability 0.02584   threshold 0.36   omitted
+prediction    gratitude
 ```
-tokens        : <s> Thank Ġyou Ġso Ġmuch , Ġthis Ġmade Ġmy Ġday ! </s>   # Ġ = "preceded by a space"
-input_ids     : (1, 12)
-word embeds   : (1, 12, 768)       # token + position embeddings, then LayerNorm
-12 layers     : each (1, 12, 768)  # self-attention + feed-forward, residuals, LayerNorm
-hidden_states : 13 x (1, 12, 768)  # layer 0 = embeddings, then layers 1..12
-<s> vector    : (1, 768)           # first token of the last layer = sentence summary
-logits        : (1, 28)            # TBD values
-sigmoid       : (1, 28)            # TBD
-predicted     : TBD                # likely {gratitude, joy} or similar; must be checked
-```
+
+The marker Ġ indicates a preceding space. The 13 states include the embedding
+output and 12 encoder layers. Both models returned 28 logits. The BiLSTM's joy
+score cleared its own threshold and RoBERTa's did not.
 
 Why the first token? RoBERTa has no next-sentence objective, so `<s>` isn't
 specially pretrained. But fine-tuning trains the head on it, and self-attention
@@ -380,8 +389,8 @@ The TF-IDF baseline (C = 1, no class weighting) shows why this matters **(real)*
 
 | | test macro-F1 | labels predicted per example |
 |---|---|---|
-| threshold 0.5 | 0.287 | 0.57 (humans: 1.17) |
-| dev-tuned per class | **0.471** | 1.53 |
+| threshold 0.5 | 0.284 | 0.57 (humans: 1.17) |
+| dev-tuned per class | **0.463** | 1.53 |
 
 Logistic regression trained on a 0.2%-positive label rarely outputs p > 0.5 for
 it, so at 0.5 most rare labels are *never* predicted (F1 = 0). The tuned thresholds
@@ -405,9 +414,9 @@ separately.
 
 ### 7.4 Bootstrap confidence intervals
 
-Resample the 5,427 test examples *with replacement* 1,000 times and recompute
+Resample the 5,379 test examples *with replacement* 1,000 times and recompute
 macro-F1 each time. The 2.5th and 97.5th percentiles form the 95% CI. The baseline
-gets **[0.448, 0.490]** **(real)**. Implementation trick: instead of copying arrays,
+gets **[0.446, 0.479]** **(real)**. Implementation trick: instead of copying arrays,
 draw how many times each example is picked (multinomial counts) and weight the
 TP/FP/FN sums.
 
@@ -448,12 +457,12 @@ Adapting a pretrained model to one task mostly needs a few new "directions" in
 each layer, not a full re-learning of 590k numbers. Rank 8 means ΔW can change
 how W acts on at most 8 directions of the input.
 
-**Trade-offs to report (TBD):** macro-F1 (LoRA is often close to full fine-tuning,
-sometimes slightly worse), trainable parameters (~400× fewer), checkpoint size, and
-training time. Time savings are smaller than the parameter savings, because the
-forward and backward passes still run through the whole frozen network. The LR
-needs to be higher (5e-4 vs 3e-5) because so few weights are learning, starting
-from zero.
+**Measured trade-offs.** Across three seeds LoRA scored 0.527 ± 0.002 macro-F1
+in 9.0 minutes on average, compared with 0.522 ± 0.003 in 10.3 minutes for full
+fine-tuning. The seed-42 checkpoints occupied 1,280,805 and 496,358,090 bytes
+respectively. LoRA still needs the base weights for inference. Its 316,444
+trainable parameters are about 0.255% of the full model’s 124,076,572.
+All three [paired intervals](results/paired.csv) included zero.
 
 ---
 
@@ -466,7 +475,7 @@ from zero.
 * **One-vs-rest:** 28 independent logistic regressions on the same features. That's
   the classical version of "28 sigmoids".
 * **Tuned on dev** (`runs/tfidf_sweep.json`, real): C ∈ {0.5, …, 8}, class_weight
-  ∈ {none, balanced}. Best C = 1, no weighting, dev tuned macro-F1 = 0.513. Every
+  ∈ {none, balanced}. Best C = 1, no weighting, dev tuned macro-F1 = 0.512. Every
   setting was within 0.02 once thresholds were tuned, because class weighting and
   threshold tuning fix the same problem.
 * Trainable parameters: 28 × (feature count + 1) = **4,079,852** **(real)**.
@@ -536,8 +545,13 @@ The tests check that the procedure finds a real effect (p < 0.01 on synthetic da
 built with `confusion = exp(-4 · distance)`) and that p-values are roughly
 uniform (mean ≈ 0.5) when there is no effect.
 
-Real results: model ρ, human ρ and model-vs-human ρ are **TBD** (they need the NRC
-VAD table and the trained model).
+**Observed results.** The 27 labels yield 27 × 26 / 2 = 351 distinct pairs.
+Distance and confusion were negatively correlated for full RoBERTa (ρ = −0.344)
+and human raters (ρ = −0.411). Omitting the compared rater from consensus gave
+−0.416. The model and human confusion matrices correlated at +0.645. Each
+directional Mantel test gave p ≈ 0.0001 with 10,000 permutations. The permutation
+unit is the emotion because every emotion occurs in 26 pairs. This is evidence
+of shared error patterns. Shared words could explain part of that similarity.
 
 ---
 
@@ -576,7 +590,12 @@ for the fine-tuned model partly just says "it knows the labels". The controls:
 The interesting comparison is **pretrained vs random** (did language-model
 pretraining already organise affect?) and **embedding vs its own outputs**
 (does the 768-d space hold VA structure beyond the 28 labels?). **Layer-wise**
-probing shows *where* valence becomes decodable. All numbers are **TBD**.
+probing shows *where* valence becomes decodable. On the last first-token vector, held-out R²
+for valence and arousal went from 0.137 and 0.084 with random weights to 0.383
+and 0.198 after pretraining and 0.688 and 0.535 after fine-tuning. Using only
+the output probabilities gave 0.676 and 0.535. Most of the signal was already
+available in the output. On the BiLSTM, the corresponding random and trained
+pooled vectors scored 0.175 / 0.148 and 0.500 / 0.382.
 
 **PCA of emotion means:** average the embeddings of all examples carrying each
 emotion, giving 27 points in 768-d. PCA projects them to 2-d. If PC1 correlates
@@ -588,7 +607,7 @@ section 10), the space's main axis of variation is valence. UMAP is not run on t
 
 ## 12. `analysis/cooccurrence.py`: PMI (RQ4)
 
-`PMI(i, j) = log P(i, j) / (P(i) P(j))`. It's 0 when labels co-occur at chance
+`PMI(i, j) = log(P(i, j) / (P(i) P(j)))`. It's 0 when labels co-occur at chance
 level, positive when they co-occur more often. NPMI divides by `-log P(i, j)` to
 land in [-1, 1]: 1 means always together, -1 means never.
 
@@ -598,8 +617,11 @@ P(A, C) = P(A)P(C), so NPMI = 0.
 Real human co-labelling (train): the top pairs are fear/nervousness (NPMI 0.38),
 grief/sadness (0.30), anger/annoyance (0.22), disappointment/sadness (0.21) and
 confusion/curiosity (0.21) **(real)**. These are VA-adjacent pairs, which is
-encouraging for RQ2. The model side (does it co-predict the same pairs? does it
-predict as many multi-label examples?) is **TBD**.
+encouraging for RQ2. Excluding neutral, the model’s pair rankings
+correlated with human rankings at ρ = 0.893 across 31 pairs occurring at least
+five times in each set. A different question is whether the labels match for
+each comment. Full RoBERTa exactly recovered 136 of 664 mixed-emotion comments.
+It predicted multiple emotions on 17.7% of examples, above the human 12.3%.
 
 ---
 
@@ -626,10 +648,9 @@ m interpolation steps.
 
 ## 14. `transfer.py`: RQ5
 
-* **Data (real):** 1,077 lines → 698 unique thoughts, 14 traps after merging
-  spelling variants ("Overgeneralization"/"Overgeneralizing"), 1.54 traps per
-  thought on average. A fixed 70/15/15 split by unique thought gives about 488 / 105
-  / 105.
+* **Data (real)** After normalizing prompt text, merging spelling variants and
+  checking for overlap with GoEmotions, the analysis retained 697 unique prompts,
+  14 labels and an average of 1.54 labels per prompt. The fixed split was 487 / 105 / 105.
 * **Design:** for each fraction (10/25/50/100%) and seed (0/1/2), train two models
   that differ *only* in the encoder's starting weights: vanilla roberta-base vs the
   GoEmotions-fine-tuned encoder. Both get a fresh head, the same data subset and the
@@ -637,8 +658,9 @@ m interpolation steps.
 * **Threshold:** one global threshold tuned on dev. Per-class tuning on a 105-example
   dev set would overfit.
 * **Analysis:** paired per-seed differences (emotion - vanilla) per fraction. The
-  hypothesis predicts the largest gain at 10%. With about 105 test examples, expect
-  large variance and say so.
+  hypothesis predicted the largest gain at 10%. The observed differences at
+  10%, 25%, 50% and 100% were +0.003, −0.041, −0.012 and −0.039. At 10% the
+  paired standard deviation was 0.078. The evidence for helpful transfer was weak.
 
 ---
 
@@ -655,14 +677,14 @@ m interpolation steps.
   `curve.csv`), and `count_parameters`.
 * **`scripts/`:** thin CLIs (build VAD table, tune baseline, extract embeddings,
   attributions, analysis, traces, notebook generation, Space packaging).
-* **`tests/`:** 56 tests. The ones worth knowing for interviews: overfit-8, grad
+* **`tests/`:** The tests worth knowing for interviews: overfit-8, grad
   accumulation = big batch, the hand-computed soft confusion matrix, the Mantel
   test on synthetic data with a known answer (plus p-value uniformity under the
   null), the LoRA parameter count, IG completeness, and the checkpoint round trip
   (train → save → reload → identical test probabilities). That last one caught a
   real bug: a LoRA checkpoint of the random tiny model lost its frozen base.
-* **`demo/app.py`:** Gradio UI showing the top emotions, the probability-weighted
-  position on the VA plane, and IG highlights for the top emotion. The disclaimer
+* **`demo/app.py`:** Gradio UI showing the top emotions, an illustrative
+  map with score-sized markers, and IG highlights for the top emotion. The disclaimer
   is in the UI itself.
 
 ---
@@ -703,7 +725,7 @@ m interpolation steps.
 
 7. **Why tune thresholds per class, and why on dev?**
    A 0.2%-positive label rarely gets p > 0.5, so at 0.5 it's never predicted. On my
-   baseline, tuning took test macro-F1 from 0.287 to 0.471. It's done on dev because
+   baseline, tuning took test macro-F1 from 0.284 to 0.463. It's done on dev because
    tuning on test would leak test information into the reported number.
 
 8. **What does a 95% bootstrap CI on macro-F1 mean here?**
@@ -735,7 +757,7 @@ m interpolation steps.
 13. **Why have a TF-IDF baseline at all?**
     Without it you can't tell how much of the transformer's score comes from
     pretraining versus from just having a classifier. My tuned TF-IDF baseline
-    reached 0.471, so the bar is meaningful.
+    reached 0.463, so the bar is meaningful.
 
 14. **Explain LoRA's parameter count.**
     A 768 × 768 matrix has 589,824 weights. Rank-8 LoRA learns A (8 × 768) and B
@@ -749,7 +771,7 @@ m interpolation steps.
 
 16. **How did you handle class imbalance?**
     Per-class thresholds (biggest effect), plus ablations: BCE pos_weight (#neg/#pos,
-    capped at 30) and focal loss (γ = 2). Results: TBD.
+    capped at 30) and focal loss (γ = 2). Positive weighting scored 0.536 and focal loss 0.532. Neither paired interval excluded zero.
 
 17. **How did you make it reproducible?**
     Seeds for every RNG, cuDNN deterministic mode, YAML configs, and every run saving
@@ -777,7 +799,7 @@ m interpolation steps.
 21. **What did humans confuse most?** (real)
     grief→sadness, remorse→sadness, confusion↔curiosity, anger↔annoyance. Those are
     all pairs close in valence and arousal, which motivated the RQ2 hypothesis test.
-    The test itself: TBD.
+    The human distance correlation was −0.411 and the model’s was −0.344.
 
 22. **Isn't the RQ3 probe circular?**
     Partly, for the fine-tuned model, because the target is computed from labels it
@@ -786,9 +808,9 @@ m interpolation steps.
     "pretraining alone already encodes X" and "the embedding holds more or less VA
     than the labels".
 
-23. **What did RQ5 show?** TBD. (If emotion tuning doesn't help, say so and suggest
-    why: tiny test set, different label semantics, or the vanilla model already
-    encodes enough affect.)
+23. **What did RQ5 show?** At full data, vanilla RoBERTa averaged 0.490 and
+    emotion-tuned RoBERTa averaged 0.451. At 10% the advantage was only 0.003
+    and its sign changed across seeds. I would repeat the split before generalizing.
 
 **What would you do differently?**
 

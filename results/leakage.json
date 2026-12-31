@@ -1,0 +1,42 @@
+{
+  "sizes": {
+    "train": 43410,
+    "dev": 5377,
+    "test": 5379
+  },
+  "runs": {
+    "abl_bilstm_maxpool": 0.4504276925090528,
+    "abl_lora_r16_qkvo": 0.5238720070229116,
+    "abl_roberta_focal": 0.5321594607859456,
+    "abl_roberta_pos_weight": 0.5358789274723682,
+    "bilstm": 0.44246385643150815,
+    "roberta_full_s42": 0.5187499356423465,
+    "roberta_full_s43": 0.5227575459929851,
+    "roberta_full_s44": 0.5252470394016514,
+    "roberta_lora_s42": 0.5282283195601467,
+    "roberta_lora_s43": 0.5245285079684922,
+    "roberta_lora_s44": 0.5286338030166134,
+    "tfidf_lr": 0.4629202194233721
+  },
+  "train/dev": {
+    "clean_shared_texts": 0,
+    "ids": 0,
+    "exact_unique": 41,
+    "normalized_unique": 46,
+    "affected_rows": 49
+  },
+  "train/test": {
+    "clean_shared_texts": 0,
+    "ids": 0,
+    "exact_unique": 32,
+    "normalized_unique": 37,
+    "affected_rows": 42
+  },
+  "dev/test": {
+    "clean_shared_texts": 0,
+    "ids": 0,
+    "exact_unique": 10,
+    "normalized_unique": 11,
+    "affected_rows": 14
+  }
+}

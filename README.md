@@ -15,97 +15,164 @@ label, or collapse to one? Does emotion knowledge transfer to detecting CBT
 > guess which labels Reddit annotators might apply to short English comments.
 > They must not be used to assess, diagnose or make decisions about anyone.
 
-**Phase 1 audit.** Two full CPU runs are available. On the cleaned 5,379-comment
-test set, [TF-IDF](runs/tfidf_lr/metrics.json) scored **0.463** macro-F1 and
-[BiLSTM](runs/bilstm/metrics.json) scored **0.437**. The original TF-IDF result
-below uses all 5,427 test examples. The historical analysis snapshot only covers
-TF-IDF. Full transformer, neural probe comparisons and transfer scores remain TBD.
+**RoBERTa improved emotion classification. Its errors also resembled human disagreements.**
+Across three seeds, rank-8 LoRA scored **0.527** macro-F1 with 316,444 trainable
+parameters. Full fine-tuning scored **0.522** with 124,076,572. The paired tests
+could not distinguish the two reliably. Emotion training showed no consistent
+benefit on a separate thinking-trap dataset.
 
----
+[Model card](MODEL_CARD.md) · [Worked examples](LEARNING.md) · [All results](results/README.md) · [Local demo](#try-the-model)
 
-## Research questions
+## RQ1. Which models improved classification?
 
-| | Question | How it is tested |
-|---|---|---|
-| **RQ1** | How much does a pretrained transformer beat classical and from-scratch baselines, and where does the gap come from? | Test macro-F1 with bootstrap CIs, paired permutation tests, per-class F1 against class frequency |
-| **RQ2** | Do model confusions follow psychological distance? | Soft confusion matrix vs Euclidean distance in NRC-VAD valence/arousal space; Spearman ρ + Mantel permutation test (10,000 relabellings); same for human raters; model vs human |
-| **RQ3** | Does the embedding space recover valence/arousal it was never trained on? | Ridge probes per layer (fine-tuned vs pretrained-only vs random-init), PCA of emotion means vs valence/arousal, plus a control that probes the model's own 28 outputs |
-| **RQ4** | Does the model reproduce human mixed-emotion patterns? | NPMI co-occurrence (human vs model), label cardinality distributions |
-| **RQ5** | Does emotion fine-tuning help detect cognitive distortions, especially with little data? | Learning curves at 10/25/50/100% of the thinking-traps data, 3 seeds, vanilla vs GoEmotions-tuned encoder |
+Each model scores 27 emotions and neutral independently. The primary metric is
+macro-F1, which gives every label equal weight. Thresholds were selected per
+label on development data. The main comparison uses **5,379 cleaned test comments**.
 
-## Original benchmark and early findings
+| Model | Macro-F1 | Micro-F1 | Trainable parameters | Training time |
+|---|---:|---:|---:|---:|
+| TF-IDF + logistic regression | 0.463 | 0.556 | 4,079,852 | 0.8 min CPU |
+| BiLSTM with attention | 0.442 | 0.549 | 5,513,516 | 1.4 min T4 |
+| RoBERTa, full | 0.522 ± 0.003 | 0.603 | 124,076,572 | 10.3 min T4 |
+| RoBERTa, LoRA rank 8 | 0.527 ± 0.002 | 0.602 | 316,444 | 9.0 min T4 |
 
-This section records the original benchmark. The cleaned [TF-IDF analysis](runs/analysis/analysis.json) now includes the human and baseline distance tests, output-score probes and mixed-label counts. The neural comparisons await the GPU run.
+Transformer rows show means across seeds 42, 43 and 44 with sample standard
+deviation for macro-F1. The baselines each have one Kaggle run. LoRA used
+roughly 392 times fewer trainable parameters, but each forward pass still ran
+the full encoder. [All models and ablations](results/results_table.md)
 
-1. **A tuned classical baseline is strong.** TF-IDF + one-vs-rest logistic regression
-   reaches **0.471 test macro-F1 (95% CI 0.448 to 0.490)** on CPU in under a minute.
-   *(Real run, CPU.)*
-2. **Per-class thresholds matter more than the model choice at the low end.** The same
-   baseline at a fixed 0.5 threshold scores **0.287**, because it predicts only 0.57
-   labels per example (humans average 1.17). Tuning one threshold per class on dev
-   gives +0.18 macro-F1. *(Real run, CPU.)*
-3. **Human raters confuse nearby emotions.** In the rater-level data, the
-   most-confused pairs (rater says one, consensus says the other) are grief/sadness,
-   remorse/sadness, confusion/curiosity and anger/annoyance. The most co-labelled
-   pairs (NPMI) are fear/nervousness, grief/sadness and anger/annoyance. *(Real data.)*
-   The cleaned analysis includes the NRC VAD distance test.
-4. RQ1 transformer gap: **TBD**
-5. RQ2 transformer confusion vs VA distance: **TBD**
-6. RQ3 transformer probing: **TBD**
-7. RQ4 transformer co-occurrence and cardinality: **TBD**
-8. RQ5 transfer: **TBD**
+![Performance across model families](results/figures/performance.png)
 
-## Original split results (RQ1)
+At seed 42, full fine-tuning beat TF-IDF by **0.056** macro-F1 (paired 95% bootstrap
+interval 0.041 to 0.071) and BiLSTM by **0.076** (0.060 to 0.092). LoRA scored
+higher than full fine-tuning in all three runs, but each paired interval included
+zero. The [12 paired comparisons](results/paired.csv) use 1,000 bootstrap resamples
+and 10,000 two-sided random swaps of predictions within comments. The p-values
+are unadjusted. These intervals describe test-sample uncertainty for individual runs.
 
-Test set (5,427 comments). Macro-F1 uses per-class thresholds tuned on dev. The CI
-is a 1,000-replicate percentile bootstrap over test examples. "± std" is over
-seeds 42/43/44.
+**Where the gain came from.** At seed 42, full fine-tuning improved caring from
+0.255 to 0.433 F1 and relief from 0.093 to 0.333 versus TF-IDF. Realization fell
+from 0.338 to 0.229. Both scored zero on grief, with only five positive examples.
+[Per-label scores for all 12 runs](results/per_label.csv)
 
-| Model | Test macro-F1 (tuned) | 95% CI | macro-F1 @0.5 | micro-F1 | Trainable params | Train time |
-|---|---|---|---|---|---|---|
-| TF-IDF + LR (C=1, dev-tuned) | **0.471** | [0.448, 0.490] | 0.287 | 0.558 | 4,079,852 | 0.4 min (CPU) |
-| BiLSTM (from scratch) | TBD | TBD | TBD | TBD | TBD | TBD |
-| RoBERTa-base, LoRA r=8 | TBD | TBD | TBD | TBD | TBD | TBD |
-| RoBERTa-base, full fine-tune | TBD | TBD | TBD | TBD | TBD | TBD |
-| GoEmotions paper, BERT-base | TBD (verify against Table 4 of Demszky et al. 2020 before citing) | | | | | |
+**Ablations.** Positive weighting reached the highest single-run macro-F1 (0.536),
+followed by focal loss (0.532). Their calibration errors rose to 0.095 and 0.078
+from the full model’s 0.004 at seed 42. Max pooling scored 0.450 on BiLSTM.
+LoRA rank 16 with broader attention targets scored 0.524. That comparison changes
+two settings at once. All four paired intervals included zero. The analyses below
+use the planned full seed-42 model throughout.
 
-Ekman-level and sentiment-level F1, ECE and the ablations (pos_weight, focal loss,
-LoRA rank 16, BiLSTM max-pooling) are produced in `runs/analysis/results_table.md`
-by `make analysis`. Pairwise significance (paired bootstrap + approximate
-randomization, 10,000 permutations) goes in `runs/analysis/analysis.json`.
+### Original and cleaned benchmarks
 
-**Leakage audit.** The [original reproduction](runs/original.json) scores
-0.471 on 5,427 examples and 0.463 after excluding 42 train matches. The current
-protocol preserves 43,410 training examples, excludes 49 development matches
-and removes 48 test rows seen in training or development. The resulting
-43,410 / 5,377 / 5,379 splits share zero IDs and zero texts after case folding
-and whitespace normalization. This check does not detect paraphrases. Run
-`python scripts/check_leakage.py` with local predictions to recheck every model.
-Vectorizers fit on training text. The sweep, checkpoint selection and decision
-thresholds use development data. An exploratory C=4 balanced test score was
-seen before the sweep. The final C=1 setting won on development data alone.
+| Evaluation | Test size | TF-IDF macro-F1 |
+|---|---:|---:|
+| [Original split](runs/original.json) | 5,427 | 0.471 |
+| Remove only training text matches | 5,385 | 0.463 |
+| Remove training and development matches, tune on cleaned dev | 5,379 | 0.463 |
 
-The baseline's hyperparameters were chosen on **dev** (`scripts/tune_tfidf.py`;
-results in `runs/tfidf_sweep.json`). C ∈ {0.5, 1, 2, 4, 8} × class_weight ∈ {none,
-balanced}. Every setting lands within 0.02 dev macro-F1 once thresholds are tuned.
+Training retained 43,410 rows. Case folding and whitespace normalization excluded
+49 development rows and 48 test rows. The [audit](results/leakage.json) found no
+remaining shared IDs or normalized texts. This does not rule out paraphrases.
+The vectorizers fit only on training text. An exploratory test score for a
+hand-picked setting was seen before the [development sweep](runs/tfidf_sweep.json).
+The winning setting used C=1 without class weights. Tuning thresholds increased
+cleaned TF-IDF macro-F1 from 0.284 to 0.463.
 
-## Figures
+The earlier [CPU BiLSTM](runs/bilstm/metrics.json) scored 0.437 on those same
+5,379 comments. The Kaggle BiLSTM was trained separately. Its 0.442 result is
+used in all paired comparisons here. For context, [Demszky et al., Table 4](https://aclanthology.org/2020.acl-main.372.pdf)
+report 0.46 macro-F1 for BERT on the original benchmark. Their protocol differs.
 
-Figures are regenerated by `make analysis` (or `notebooks/analysis.ipynb`). The ones
-present now come from real data or the real baseline run. The rest appear after
-the Kaggle run.
+## RQ2. Do models confuse nearby emotions?
 
-| Figure | Status |
-|---|---|
-| ![](figures/class_distribution.png) Label frequency: a 185× gap between `neutral` (14,219) and `grief` (77) | real data |
-| ![](figures/rq2_human_confusion.png) Raters vs consensus soft confusion (test set) | real data |
-| ![](figures/rq4_human_npmi.png) Human co-labelling (NPMI, train) | real data |
-| `figures/rq1_per_class_f1.png`, `figures/calibration.png` | baseline only for now |
-| `figures/rq2_model_confusion_vs_distance.png`, `rq2_human_confusion_vs_distance.png` | TF-IDF and human annotations |
-| `figures/rq3_layerwise_valence.png`, `rq3_layerwise_arousal.png`, `rq3_pca_*.png` | TBD |
-| `figures/rq4_model_npmi.png`, `rq4_cardinality.png` | TF-IDF and human annotations |
-| `figures/rq5_learning_curves.png` | TBD |
-| `figures/attributions.html` (Integrated Gradients highlights) | TBD |
+**Yes, with a weaker association for RoBERTa than for people.** Valence measures
+pleasantness and arousal measures activation. For each pair of emotion words,
+we compared their distance in this two-dimensional space with how often one
+label replaced the other. The calculation excludes neutral and symmetrizes
+the two directions of confusion. For example, the model often substituted
+curiosity for confusion or annoyance for anger.
+
+| Comparison across 351 emotion pairs | Spearman ρ |
+|---|---:|
+| Human disagreement vs distance | −0.411 |
+| Held-out rater disagreement vs distance | −0.416 |
+| Full RoBERTa confusion vs distance | −0.344 |
+| Full RoBERTa confusion vs human disagreement | +0.645 |
+
+Each directional Mantel test gave p ≈ 0.0001 with 10,000 permutations of whole
+emotion identities. At a fixed 0.5 threshold the model correlation with distance
+was −0.253. The direction persisted, but the magnitude depended on thresholding.
+Shared wording and category definitions could also explain some of the pattern.
+
+![Confusion and distance for the full model](results/figures/rq2_model_confusion_vs_distance.png)
+
+## RQ3. Can a linear probe recover valence and arousal?
+
+**Pretraining helped. The evidence for extra structure beyond label predictions
+is limited.** A ridge regression learned from 3,792 development comments and was
+scored on 3,785 test comments. Targets average the human labels’ coordinates,
+excluding neutral. The table uses the final first-token vector and reports held-out R².
+
+| Probe input | Valence | Arousal |
+|---|---:|---:|
+| Random RoBERTa | 0.137 | 0.084 |
+| Pretrained RoBERTa | 0.383 | 0.198 |
+| Emotion-tuned RoBERTa | 0.688 | 0.535 |
+| Emotion-tuned model’s 28 probabilities | 0.676 | 0.535 |
+
+The trained representation added little over the probabilities, especially for
+arousal. The targets come directly from the same labels the model learned to
+predict. This limits any claim that it independently discovered a psychological
+map. [Layer curves](results/figures/rq3_layerwise_valence.png) and
+[mean-pooling results](results/rq3_layers_finetuned_mean.csv) provide further checks.
+
+In a separate [PCA of the 27 class means](results/figures/rq3_pca_finetuned.png),
+the first component aligned with valence (|r| = 0.891, p ≈ 0.0001). Its
+association with arousal was inconclusive (|r| = 0.253, p = 0.203). Component
+signs are arbitrary, so these tests use absolute correlations.
+
+## RQ4. Does the classifier preserve mixed emotions?
+
+**It picked up common pairings but assigned too many labels.** With neutral
+included, people assigned multiple labels to 15.5% of comments and full RoBERTa
+did so for 40.6%. The model exactly matched 168 of 834 multi-label examples.
+
+Excluding neutral, the rates were 12.3% and 17.7%. Rankings of association
+strength (normalized pointwise mutual information) correlated at ρ = 0.893
+across the 31 emotion pairs seen at least five times in both annotations and
+predictions. Exact matches covered only 136 of 664 mixed-emotion comments.
+The predicted collapse to a single emotion was unsupported under tuned thresholds.
+
+![Human and model label counts](results/figures/rq4_cardinality.png)
+
+## RQ5. Did emotion training help on thinking traps?
+
+**The predicted low-data benefit was inconclusive.** The 24 runs compared
+vanilla and emotion-tuned RoBERTa with the same subsets, fresh classification
+heads and three matched seeds. The split contained 487 training, 105 development
+and 105 test prompts across 14 categories.
+
+| Training share | Examples | Vanilla F1 | Emotion-tuned F1 | Paired difference ± SD |
+|---|---:|---:|---:|---:|
+| 10% | 49 | 0.237 | 0.239 | +0.003 ± 0.078 |
+| 25% | 122 | 0.377 | 0.336 | −0.041 ± 0.012 |
+| 50% | 244 | 0.429 | 0.417 | −0.012 ± 0.042 |
+| 100% | 487 | 0.490 | 0.451 | −0.039 ± 0.042 |
+
+Differences are computed before rounding. At 10%, the differences ranged from
+−0.087 to +0.051. At 25%, all three favored vanilla. Three seeds on one small
+test split cannot establish a general transfer penalty. A supplementary
+[frozen BiLSTM comparison](results/figures/frozen_transfer.png) also showed
+no consistent advantage.
+
+![Transfer learning curves](results/figures/rq5_learning_curves.png)
+
+## Try the model
+
+Run `python demo/app.py` after installing the demo dependencies and restoring
+trusted model files under `runs/`. For the full trained model, see the
+[private bundle instructions](results/README.md#demo). Token highlights use
+Integrated Gradients. The affect map is illustrative. Avoid entering private text.
 
 ## What I learned
 
@@ -140,13 +207,13 @@ make test          # unit and integration tests
 make smoke         # every training path on CPU, about 1 minute
 make baseline      # TF-IDF + LR, real numbers, about 1 minute on CPU
 make vad           # builds data/emotion_vad.csv from the official NRC VAD lexicon
-make analysis      # all figures + runs/analysis/analysis.json from whatever is in runs/
+make analysis      # local runs only. See results/README.md for the Kaggle study
 ```
 
 ### Kaggle training and restart
 
 Import [train_kaggle.ipynb](notebooks/train_kaggle.ipynb) into a private notebook.
-Enable Internet and a CUDA GPU. Paste the pushed commit from `git rev-parse HEAD`
+Enable Internet and a CUDA GPU. For the reported study, paste `03e153c421be44d4a22749f6072749b94dbba5aa`
 into `REVISION`. Budget roughly 3 to 5 hours on a T4, including the three seeds,
 four ablations, probes, transfer and packaging. This is a planning estimate
 based on the individual stage budgets. Hardware, downloads and early stopping
@@ -165,7 +232,7 @@ can change it substantially.
   Extract results into a separate workspace for analysis. The results include
   embeddings for all three encoders. Rebuild the local VAD table with `make vad`.
 
-Every run writes `runs/<name>/` with the resolved `config.yaml` (plus git commit,
+Each neural classification run writes `runs/<name>/` with the resolved `config.yaml` (plus git commit,
 torch/CUDA versions, GPU name), `metrics.json`, `curve.csv`, `predictions.npz` and
 `errors.jsonl` (the 50 most confident false positives). Python, NumPy and torch
 (CPU + CUDA) are all seeded.
@@ -190,10 +257,9 @@ uses.
 - **Label quality.** In the raw release (checked here: 211,225 ratings of 58,011
   comments by 82 raters), most comments have 3 raters and about 31% have 5. The
   official splits keep labels that at least 2 raters agreed on (per the release
-  README), so a label reflects the agreement of 2 people. The paper's own reliability
-  analysis and published third-party audits of mislabelling exist. *TBD: read and cite
-  those sources directly before quoting any error rate.* This project's own evidence
-  is the rater-vs-consensus confusion matrix above.
+  README). The [original paper](https://aclanthology.org/2020.acl-main.372.pdf)
+  describes the rater population. A consensus label is an annotation decision,
+  not a direct measurement of the writer's state.
 - **Ceiling effects.** With noisy labels, "model vs label" agreement is capped. A
   model can be "wrong" where raters also disagree.
 - **Reddit English only.** Comments are short and informal, with names and religions
@@ -209,8 +275,8 @@ uses.
   counts toward the gold labels they are compared against, which biases human
   confusion downward. The pattern across pairs, not the absolute level, is what's
   compared.
-- **RQ5 is small.** About 105 test examples and 14 classes. Seed variance will be
-  large, so the conclusions will be correspondingly cautious.
+- **RQ5 is small.** The 105 test examples cover 14 classes. Some small training
+  subsets lack positive examples of individual labels.
 
 ## Ethics
 

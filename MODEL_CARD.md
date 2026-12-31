@@ -33,9 +33,10 @@
 ## Training data
 
 - **GoEmotions** (Demszky et al., 2020), official "simplified" splits: 43,410
-  train / 5,426 dev / 5,427 test Reddit comments, with labels kept when at least
+  train / 5,426 dev / 5,427 test Reddit comments before filtering, with labels kept when at least
   2 raters agreed. Names and religion terms are masked in the source data.
-  Apache-2.0.
+  Apache-2.0. Removing text seen in earlier splits leaves 43,410 training,
+  5,377 development and 5,379 test comments.
 - **Imbalance:** `neutral` appears in 32.8% of training examples, `grief` in
   0.2% (77 examples). The ratio between the most and least frequent label is
   about 185×.
@@ -49,12 +50,32 @@ tuned on dev. Also reported: micro-F1, per-class precision/recall/F1, Ekman-
 and sentiment-level F1, expected calibration error, 95% bootstrap CIs, and
 paired permutation tests between models.
 
-| Model | Test macro-F1 (95% CI) | Notes |
-|---|---|---|
-| TF-IDF + LR | 0.471 (0.448 to 0.490) | real CPU run |
-| BiLSTM | TBD | |
-| RoBERTa LoRA | TBD | |
-| RoBERTa full FT | TBD | |
+| Kaggle model | Macro-F1 | Seed 42 bootstrap 95% CI |
+|---|---:|---:|
+| TF-IDF + LR | 0.463 | 0.446–0.479 |
+| BiLSTM | 0.442 | 0.424–0.459 |
+| RoBERTa LoRA | 0.527 ± 0.002 | 0.505–0.547 |
+| RoBERTa full | 0.522 ± 0.003 | 0.499–0.536 |
+
+The transformer averages and standard deviations use seeds 42–44. Intervals
+resample test examples for seed 42 alone. The demo uses full seed 42
+(macro-F1 0.519), the reference run for the psychology analyses. The original
+unfiltered TF-IDF score was 0.471. The earlier CPU BiLSTM scored 0.437 on
+cleaned data. See [all eight families](results/results_table.md) and the
+[paired comparisons](results/paired.csv). The highest single-run result,
+0.536 with positive weighting, also had a higher calibration error of 0.095.
+
+Full seed 42 selected multiple labels on 40.6% of test comments, compared
+with 15.5% in the annotations. Grief had only five positives and F1 of zero
+for this model. Performance varies substantially by category.
+
+## Example and deployment
+
+For “Thank you so much, this made my day!” the demo model selected gratitude
+(0.98967 against a 0.52 threshold). The trained BiLSTM also selected joy.
+See [both traces](results/traces.txt). Neural inputs truncate at 64 tokens.
+The demo accepts up to 1,000 characters. Avoid entering sensitive information.
+Token attributions describe the classifier’s response to the input.
 
 ## Known biases and risks
 
@@ -65,7 +86,9 @@ paired permutation tests between models.
   measured here.
 - **Rater bias:** labels come from a small pool of crowd raters (82 rater ids in
   the raw release). Their cultural reading of English Reddit text can differ
-  from the authors' intent. *TBD: cite the paper's description of the rater pool.*
+  from the authors' intent. The [dataset paper](https://aclanthology.org/2020.acl-main.372.pdf)
+  describes native English speakers from India. Other communities may read the
+  same comments differently.
 - **Label noise:** many categories have low inter-rater agreement. The model
   learns these ambiguities and inconsistencies.
 - **Sarcasm and context:** comments are judged without their thread, so sarcasm
@@ -77,7 +100,9 @@ paired permutation tests between models.
 
 - Probabilities are calibrated only to the extent ECE shows, on this test
   distribution. They are not reliable confidence scores elsewhere.
-- Valence/arousal outputs in the demo are a probability-weighted average of
-  lexicon coordinates for emotion *words*, not a measurement of the text.
+- The demo uses illustrative coordinates and score-sized dots. Research probes
+  use label-derived NRC targets. Neither measures the writer’s emotional state.
+- Transfer to thinking-trap labels was inconsistent. These results do not
+  validate a mental health application.
 - Multi-seed variance for the transformer is reported where it was run. The
   BiLSTM and baseline are single-seed.

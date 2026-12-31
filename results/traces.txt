@@ -1,0 +1,80 @@
+run: bilstm  text: 'Thank you so much, this made my day!'
+tokens        : ['thank', 'you', 'so', 'much', ',', 'this', 'made', 'my', 'day', '!']
+token ids     : [93, 8, 28, 94, 5, 18, 181, 23, 154, 10]
+input_ids     : (1, 10)
+embeddings    : (1, 10, 300) first token, first dims: [1.3440, -0.7579, -0.7705, 0.7838, -0.7103, 1.7345, ...]
+LSTM output   : (1, 10, 512) (forward and backward halves concatenated)
+attn weights  : {'thank': 0.763, 'you': 0.07, 'so': 0.005, 'much': 0.003, ',': 0.004, 'this': 0.012, 'made': 0.114, 'my': 0.018, 'day': 0.011, '!': 0.002}
+pooled        : (1, 512) [0.5752, -0.1370, 0.6424, -0.8068, -0.0039, 0.6368, ...]
+logits        : (1, 28)
+  all 28      : {'admiration': -5.62, 'amusement': -4.46, 'anger': -5.64, 'annoyance': -5.41, 'approval': -5.04, 'caring': -7.11, 'confusion': -8.07, 'curiosity': -6.52, 'desire': -6.76, 'disappointment': -5.5, 'disapproval': -7.64, 'disgust': -9.55, 'embarrassment': -7.79, 'excitement': -2.06, 'fear': -9.54, 'gratitude': 6.32, 'grief': -6.47, 'joy': -1.21, 'love': -5.86, 'nervousness': -9.0, 'optimism': -4.71, 'pride': -6.2, 'realization': -4.43, 'relief': -2.57, 'remorse': -7.45, 'sadness': -4.62, 'surprise': -5.1, 'neutral': -7.09}
+sigmoid top-5 : {'gratitude': 0.9982, 'joy': 0.2297, 'excitement': 0.1129, 'relief': 0.071, 'realization': 0.0117}
+admiration       logit  -5.6194  p 0.00361  threshold 0.29  selected False
+amusement        logit  -4.4649  p 0.01138  threshold 0.13  selected False
+anger            logit  -5.6428  p 0.00353  threshold 0.15  selected False
+annoyance        logit  -5.4065  p 0.00447  threshold 0.17  selected False
+approval         logit  -5.0397  p 0.00643  threshold 0.18  selected False
+caring           logit  -7.1051  p 0.00082  threshold 0.08  selected False
+confusion        logit  -8.0714  p 0.00031  threshold 0.31  selected False
+curiosity        logit  -6.5173  p 0.00148  threshold 0.10  selected False
+desire           logit  -6.7566  p 0.00116  threshold 0.49  selected False
+disappointment   logit  -5.5012  p 0.00407  threshold 0.12  selected False
+disapproval      logit  -7.6434  p 0.00048  threshold 0.14  selected False
+disgust          logit  -9.5488  p 0.00007  threshold 0.51  selected False
+embarrassment    logit  -7.7891  p 0.00041  threshold 0.09  selected False
+excitement       logit  -2.0610  p 0.11295  threshold 0.15  selected False
+fear             logit  -9.5352  p 0.00007  threshold 0.11  selected False
+gratitude        logit   6.3229  p 0.99821  threshold 0.38  selected True
+grief            logit  -6.4733  p 0.00154  threshold 0.06  selected False
+joy              logit  -1.2098  p 0.22974  threshold 0.16  selected True
+love             logit  -5.8601  p 0.00284  threshold 0.28  selected False
+nervousness      logit  -8.9954  p 0.00012  threshold 0.12  selected False
+optimism         logit  -4.7129  p 0.00890  threshold 0.22  selected False
+pride            logit  -6.2018  p 0.00202  threshold 0.04  selected False
+realization      logit  -4.4339  p 0.01173  threshold 0.25  selected False
+relief           logit  -2.5707  p 0.07105  threshold 0.14  selected False
+remorse          logit  -7.4506  p 0.00058  threshold 0.11  selected False
+sadness          logit  -4.6165  p 0.00979  threshold 0.28  selected False
+surprise         logit  -5.1007  p 0.00606  threshold 0.10  selected False
+neutral          logit  -7.0927  p 0.00083  threshold 0.19  selected False
+thresholds    : {'gratitude': 0.38, 'joy': 0.16, 'excitement': 0.15, 'relief': 0.14, 'realization': 0.25}
+predicted     : 2 of 28 labels at or above their threshold: ['gratitude', 'joy']
+run: roberta_full_s42  text: 'Thank you so much, this made my day!'
+tokens        : ['<s>', 'Thank', 'Ġyou', 'Ġso', 'Ġmuch', ',', 'Ġthis', 'Ġmade', 'Ġmy', 'Ġday', '!', '</s>']
+token ids     : [0, 13987, 47, 98, 203, 6, 42, 156, 127, 183, 328, 2]
+word embeds   : (1, 12, 768) [0.1470, -0.0365, 0.0752, -0.0352, -0.0432, -0.0222, ...]
+hidden states : 13 x (1, 12, 768)
+[CLS]/<s> vec : (1, 768) [0.0839, -0.1517, 0.2490, -0.6112, 2.0895, -0.4621, ...]
+logits        : (1, 28)
+  all 28      : {'admiration': -3.6, 'amusement': -5.28, 'anger': -5.47, 'annoyance': -4.86, 'approval': -4.53, 'caring': -4.77, 'confusion': -5.35, 'curiosity': -5.19, 'desire': -5.49, 'disappointment': -5.12, 'disapproval': -5.09, 'disgust': -5.59, 'embarrassment': -5.58, 'excitement': -4.41, 'fear': -5.68, 'gratitude': 4.56, 'grief': -5.85, 'joy': -3.63, 'love': -4.78, 'nervousness': -6.16, 'optimism': -4.42, 'pride': -5.41, 'realization': -4.38, 'relief': -4.85, 'remorse': -5.3, 'sadness': -4.71, 'surprise': -5.25, 'neutral': -4.82}
+sigmoid top-5 : {'gratitude': 0.9897, 'admiration': 0.0267, 'joy': 0.0258, 'realization': 0.0124, 'excitement': 0.012}
+admiration       logit  -3.5977  p 0.02666  threshold 0.51  selected False
+amusement        logit  -5.2810  p 0.00506  threshold 0.44  selected False
+anger            logit  -5.4673  p 0.00420  threshold 0.28  selected False
+annoyance        logit  -4.8584  p 0.00770  threshold 0.18  selected False
+approval         logit  -4.5313  p 0.01065  threshold 0.17  selected False
+caring           logit  -4.7703  p 0.00841  threshold 0.55  selected False
+confusion        logit  -5.3510  p 0.00472  threshold 0.38  selected False
+curiosity        logit  -5.1950  p 0.00551  threshold 0.26  selected False
+desire           logit  -5.4935  p 0.00410  threshold 0.45  selected False
+disappointment   logit  -5.1195  p 0.00594  threshold 0.19  selected False
+disapproval      logit  -5.0936  p 0.00610  threshold 0.21  selected False
+disgust          logit  -5.5908  p 0.00372  threshold 0.30  selected False
+embarrassment    logit  -5.5828  p 0.00375  threshold 0.12  selected False
+excitement       logit  -4.4081  p 0.01203  threshold 0.25  selected False
+fear             logit  -5.6794  p 0.00340  threshold 0.16  selected False
+gratitude        logit   4.5621  p 0.98967  threshold 0.52  selected True
+grief            logit  -5.8534  p 0.00286  threshold 0.05  selected False
+joy              logit  -3.6298  p 0.02584  threshold 0.36  selected False
+love             logit  -4.7811  p 0.00832  threshold 0.30  selected False
+nervousness      logit  -6.1604  p 0.00211  threshold 0.20  selected False
+optimism         logit  -4.4221  p 0.01187  threshold 0.22  selected False
+pride            logit  -5.4148  p 0.00443  threshold 0.04  selected False
+realization      logit  -4.3761  p 0.01242  threshold 0.39  selected False
+relief           logit  -4.8523  p 0.00775  threshold 0.08  selected False
+remorse          logit  -5.2983  p 0.00498  threshold 0.25  selected False
+sadness          logit  -4.7148  p 0.00888  threshold 0.54  selected False
+surprise         logit  -5.2530  p 0.00520  threshold 0.19  selected False
+neutral          logit  -4.8204  p 0.00800  threshold 0.18  selected False
+thresholds    : {'gratitude': 0.52, 'admiration': 0.51, 'joy': 0.36, 'realization': 0.39, 'excitement': 0.25}
+predicted     : 1 of 28 labels at or above their threshold: ['gratitude']
