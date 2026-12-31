@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-REPO_URL = "https://github.com/Gurehmat/circumplex.git"
+REPO_URL = "https://github.com/Aarynjeet/circumplex.git"
 
 
 def md(text: str) -> dict:
@@ -32,7 +32,7 @@ def code(text: str) -> dict:
 
 def notebook(cells: list[dict]) -> dict:
     return {
-        "cells": cells,
+        "cells": [dict(c, id=f"cell-{i:02}") for i, c in enumerate(cells)],
         "metadata": {
             "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
             "language_info": {"name": "python"},
@@ -46,100 +46,110 @@ TRAIN = [
     md(f"""
 # Circumplex: all GPU training, end to end (Kaggle)
 
-**Settings (right-hand panel → Session options):** Accelerator **GPU T4 x2** or **GPU P100**
-(only one GPU is used), **Internet: On**, Persistence: off is fine.
+Use a private notebook, Internet on, one CUDA GPU. Pin REVISION to the pushed commit.
+For a durable boundary set TRAIN_ONLY=True, save a Run All version and verify its runs/
+output. In a fresh session attach that private output, set RESTORE to its parent directory
+and set TRAIN_ONLY=False. Alternatively attach both final ZIPs in the same directory.
+Local runs take precedence. Only saved or attached files survive a lost session.
+An interrupted epoch or individual transfer fit repeats. Keep the outputs private.
 
-Run with **Save Version → Save & Run All (Commit)** so it keeps running with the
-browser closed. Every training cell skips runs that already finished, so re-running
-after an interruption resumes instead of starting over.
-
-Estimated times on a T4 (rough; P100 is similar or faster). Total ≈ 3 to 4 h, well
-inside Kaggle's 12 h session limit:
-
-| Step | Estimate |
-|---|---|
-| Setup + data + VAD lexicon | 3 min |
-| TF-IDF baseline (CPU) | 1 min |
-| BiLSTM | 5 to 10 min |
-| RoBERTa full fine-tune × 3 seeds | 30 to 45 min |
-| RoBERTa LoRA × 3 seeds | 30 to 45 min |
-| Ablations (pos_weight, focal, LoRA r16, BiLSTM max-pool) | 35 to 50 min |
-| Embeddings for probing | 5 min |
-| Token attributions | 2 min |
-| Transfer (24 small runs) | 30 to 45 min |
-| Analysis + zip | 5 to 10 min |
-
-At the end, download **`circumplex_results.zip`** from the Output tab (that is the
-file to send back). `circumplex_checkpoints.zip` holds model weights for the demo.
-
-Repo: {REPO_URL}
-"""),
-    code("""
-# 1. GPU check (about 5 s)
-!nvidia-smi
-import torch
-
-print("torch", torch.__version__, "| CUDA available:", torch.cuda.is_available())
-assert torch.cuda.is_available(), "Turn on a GPU accelerator in the notebook settings."
+Repository {REPO_URL}
 """),
     code(f"""
-# 2. Clone + install (about 1 to 2 min). Keeps Kaggle's own torch/CUDA.
-%cd /kaggle/working
-!rm -rf circumplex && git clone --depth 1 {REPO_URL} circumplex
-%cd /kaggle/working/circumplex
-!pip install -q -r requirements-kaggle.txt
-!pip install -q -e . --no-deps
-!git log --oneline -1
-"""),
-    code("""
-# 3. Helpers: run a shell command and fail loudly; skip runs that already finished.
-import json
-import time
+import os
+import subprocess
+import sys
 from pathlib import Path
 
+import torch
 
-def sh(cmd: str) -> None:
-    print("$", cmd, flush=True)
-    get_ipython().system(cmd)
-    code = get_ipython().user_ns.get("_exit_code", 0)
-    if code:
-        raise RuntimeError(f"command failed with exit code {code}: {cmd}")
+REVISION = ""  # paste the full 40-character pushed commit here
+RESTORE = None  # e.g. Path("/kaggle/input/my-private-output")
+TRAIN_ONLY = False
+assert torch.cuda.is_available(), "Enable a GPU accelerator."
+print(torch.__version__, torch.cuda.get_device_name())
+WORK = Path("/kaggle/working")
+ROOT = Path("/kaggle/temp/circumplex")
+SESSION = ROOT.parent / "experiment"
+URL = "{REPO_URL}"
+ROOT.parent.mkdir(parents=True, exist_ok=True)
+if not ROOT.exists():
+    subprocess.run(["git", "clone", URL, str(ROOT)], check=True)
+os.chdir(ROOT)
+assert subprocess.check_output(["git", "remote", "get-url", "origin"], text=True).strip() == URL
+if REVISION:
+    assert len(REVISION) == 40 and all(c in "0123456789abcdef" for c in REVISION)
+    subprocess.run(["git", "checkout", "--detach", REVISION], check=True)
+REVISION = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+print("Using revision", REVISION)
+os.environ.update(OPENBLAS_NUM_THREADS="2", MKL_NUM_THREADS="2", OMP_NUM_THREADS="2",
+                  USE_TF="0", TOKENIZERS_PARALLELISM="false")
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-kaggle.txt"], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "--no-deps"], check=True)
+sys.path.insert(0, str(ROOT / "src"))
+"""),
+    code("""
+import shutil
+
+from circumplex.analysis.report import load_run
+from circumplex.config import load_config
+from circumplex.data import clean_splits, load_goemotions
+from circumplex.kaggle import check_grid, completed, restore_runs
+from circumplex.utils import git_commit_hash
+
+assert git_commit_hash() == REVISION, "Use a clean checkout"
+output = WORK / "runs"
+restore_runs(output, REVISION, RESTORE)
+for name in ("original.json", "tfidf_sweep.json"):
+    if not (output / name).exists():
+        shutil.copyfile(ROOT / "runs" / name, output / name)
+# Keep generated data, dependency caches and figures outside the checkout and output.
+SESSION.mkdir(exist_ok=True)
+os.chdir(SESSION)
+for name, target in {"runs": output, "configs": ROOT / "configs", "scripts": ROOT / "scripts"}.items():
+    if not Path(name).exists():
+        Path(name).symlink_to(target, target_is_directory=True)
+    assert Path(name).resolve() == target.resolve()
+splits = clean_splits(load_goemotions("github"))
+assert [len(splits[k]) for k in ("train", "dev", "test")] == [43410, 5377, 5379]
 
 
-def train(config: str, name: str, seed: int = 42, extra: str = "") -> None:
-    if Path(f"runs/{name}/metrics.json").exists():
-        print(f"skip {name} (already done)")
-        return
-    t0 = time.time()
-    sh(f"python -m circumplex.train --config {config} --set name={name} seed={seed} {extra}")
-    print(f"== {name} finished in {(time.time() - t0) / 60:.1f} min")
+def sh(cmd):
+    print(cmd, flush=True)
+    subprocess.run(cmd, shell=True, check=True)
 
 
-def show(name: str) -> None:
-    m = json.loads(Path(f"runs/{name}/metrics.json").read_text())
-    t = m["tuned"]
-    print(f"{name}: test macro-F1 tuned {t['macro_f1']:.4f} "
-          f"[{t['macro_f1_ci']['lo']:.4f}, {t['macro_f1_ci']['hi']:.4f}] | @0.5 {m['fixed_0.5']['macro_f1']:.4f} "
-          f"| micro {t['micro_f1']:.4f} | {m['train_seconds'] / 60:.1f} min | trainable {m['params']['trainable']:,}")
+def train(config, name, seed=42, extra=""):
+    run = Path("runs") / name
+    overrides = [f"name={name}", f"seed={seed}", *extra.split()]
+    cfg = load_config(config, overrides)
+    if not completed(run, cfg, splits):
+        module = "baselines" if cfg.model.type == "tfidf_lr" else "train"
+        subprocess.run([sys.executable, "-m", "circumplex." + module, "--config", config, "--set", *overrides], check=True)
+    assert completed(run, cfg, splits)
+    print("Verified", name)
+
+
+def show(name):
+    report = load_run(Path("runs") / name, splits)["metrics"]
+    print(name, report["tuned"]["macro_f1"], report["params"], report["train_seconds"])
 """),
     code("""
 # 4. Data check + NRC VAD lexicon -> data/emotion_vad.csv (about 1 min)
-sh("python -c \\"from circumplex.data import load_goemotions; s = load_goemotions(); print({k: len(v) for k, v in s.items()})\\"")
-try:
+if not TRAIN_ONLY:
     sh("python scripts/build_vad.py")
-except RuntimeError:
-    print("!! NRC VAD download failed. RQ2/RQ3 distance analyses will be skipped; everything else still runs.")
 """),
     code("""
 # 5. TF-IDF + logistic regression baseline (CPU, about 1 min)
-if not Path("runs/tfidf_lr/predictions.npz").exists():
-    sh("python -m circumplex.baselines --config configs/tfidf_lr.yaml")
+train("configs/tfidf_lr.yaml", "tfidf_lr")
 show("tfidf_lr")
 """),
     code("""
 # 6. BiLSTM from scratch (about 5 to 10 min)
 train("configs/bilstm.yaml", "bilstm")
 show("bilstm")
+if not TRAIN_ONLY and not all((Path("runs/bilstm") / f).exists() for f in ("pooled_dev.npz", "pooled_test.npz", "frozen_transfer.csv")):
+    sh("python scripts/bilstm_probes.py")
 """),
     code("""
 # 7. RoBERTa-base: full fine-tuning and LoRA, seed 42 (about 25 to 30 min)
@@ -149,56 +159,49 @@ train("configs/transformer_lora.yaml", "roberta_lora_s42", 42)
 show("roberta_lora_s42")
 """),
     code("""
-# 8. Extra seeds for mean ± std (about 50 to 60 min). Set to False if short on time.
-RUN_EXTRA_SEEDS = True
-if RUN_EXTRA_SEEDS:
-    for seed in (43, 44):
-        train("configs/transformer_full.yaml", f"roberta_full_s{seed}", seed, "output.save_checkpoint=false")
-        train("configs/transformer_lora.yaml", f"roberta_lora_s{seed}", seed, "output.save_checkpoint=false")
+# 8. Extra seeds for mean ± std (about 50 to 60 min).
+for seed in (43, 44):
+    train("configs/transformer_full.yaml", f"roberta_full_s{seed}", seed, "output.save_checkpoint=false")
+    train("configs/transformer_lora.yaml", f"roberta_lora_s{seed}", seed, "output.save_checkpoint=false")
 """),
     code("""
-# 9. Ablations (about 35 to 50 min). Set to False if short on time.
-RUN_ABLATIONS = True
-if RUN_ABLATIONS:
-    for cfg in ("roberta_pos_weight", "roberta_focal", "lora_r16", "bilstm_maxpool"):
-        name = {"lora_r16": "abl_lora_r16_qkvo", "bilstm_maxpool": "abl_bilstm_maxpool"}.get(cfg, f"abl_{cfg}")
-        train(f"configs/ablations/{cfg}.yaml", name, 42, "output.save_checkpoint=false")
+# 9. Ablations (about 35 to 50 min).
+for cfg in ("roberta_pos_weight", "roberta_focal", "lora_r16", "bilstm_maxpool"):
+    name = {"lora_r16": "abl_lora_r16_qkvo", "bilstm_maxpool": "abl_bilstm_maxpool"}.get(cfg, f"abl_{cfg}")
+    train(f"configs/ablations/{cfg}.yaml", name, 42, "output.save_checkpoint=false")
 """),
     code("""
-# 10. RQ3 embeddings: fine-tuned vs pretrained-only vs random-init encoder (about 5 min)
-if not Path("runs/roberta_full_s42/embeddings_random_test.npz").exists():
+# 10. RQ3. Resume each completed encoder/split separately.
+if not TRAIN_ONLY:
     sh("python scripts/extract_embeddings.py --run runs/roberta_full_s42")
 """),
     code("""
-# 11. Token attributions (Integrated Gradients) for curated examples (about 2 min)
-sh("python scripts/attributions.py --run runs/roberta_full_s42 --out figures/attributions.html")
-"""),
-    code("""
-# 12. RQ5 transfer to thinking traps: 2 inits x 4 fractions x 3 seeds (about 30 to 45 min)
-if not Path("runs/transfer/metrics.json").exists():
+# 11. RQ5. Each completed grid row is saved atomically.
+if not TRAIN_ONLY:
+    check_grid("runs/bilstm/frozen_transfer.csv", ("random", "emotion"))
     sh("python -m circumplex.transfer --config configs/transfer.yaml")
+    check_grid("runs/transfer/results.csv")
 """),
     code("""
-# 12b. Worked traces of one example through the trained models (for LEARNING.md)
-sh("python scripts/trace_example.py --run runs/bilstm > runs/traces.txt")
-sh("python scripts/trace_example.py --run runs/roberta_full_s42 >> runs/traces.txt")
-print(Path("runs/traces.txt").read_text())
+# 12. Traces and token attributions
+if not TRAIN_ONLY:
+    sh("python scripts/trace_example.py --run runs/bilstm > runs/traces.txt")
+    sh("python scripts/trace_example.py --run runs/roberta_full_s42 >> runs/traces.txt")
+    sh("python scripts/attributions.py --run runs/roberta_full_s42 --out figures/attributions.html")
 """),
     code("""
-# 13. All analyses + figures (about 5 to 10 min; 10,000-permutation tests)
-sh("python scripts/run_analysis.py --main-run roberta_full_s42")
-print(Path("runs/analysis/results_table.md").read_text())
-sh("python scripts/check_leakage.py > /dev/null")
-print(Path("runs/analysis/leakage.json").read_text()[:1500])
+# 13. All analyses, including trained, pretrained and random layer probes
+if not TRAIN_ONLY:
+    sh("python scripts/check_leakage.py")
+    sh("python scripts/run_analysis.py --main-run roberta_full_s42 --resume-probes")
+    print(Path("runs/analysis/results_table.md").read_text())
 """),
     code("""
-# 14. Package outputs. circumplex_results.zip is small: send this one back.
-#     circumplex_checkpoints.zip has the seed-42 weights + tokenizers for the demo.
-%cd /kaggle/working/circumplex
-!rm -f /kaggle/working/circumplex_results.zip /kaggle/working/circumplex_checkpoints.zip
-!zip -qr /kaggle/working/circumplex_results.zip runs figures data/emotion_vad.csv -x "*.pt" -x "*embeddings_*.npz" -x "runs/*/tokenizer/*"
-!zip -qr /kaggle/working/circumplex_checkpoints.zip runs/roberta_full_s42 runs/roberta_lora_s42 runs/bilstm -x "*embeddings_*.npz"
-!ls -lh /kaggle/working/*.zip
+# 14. Package validated results and weights, excluding the lexicon and raw datasets.
+if TRAIN_ONLY:
+    print("Training complete. Save runs/ privately and attach it to the next session.")
+else:
+    sh("python scripts/package_runs.py --require-complete --output /kaggle/working")
 """),
 ]
 
@@ -206,8 +209,7 @@ ANALYSIS = [
     md("""
 # Circumplex: analysis and figures
 
-Regenerates every README figure and statistic from `runs/` (unzip
-`circumplex_results.zip` from Kaggle at the repo root first). Runs on CPU in a few
+Use a fresh checkout with the results archive extracted there. Keep local CPU runs separate. Runs on CPU in a few
 minutes. Sections whose inputs are missing are skipped and listed under `status`.
 """),
     code("""
@@ -220,45 +222,54 @@ ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 %cd {ROOT}
 """),
     code("""
-!python scripts/run_analysis.py --main-run roberta_full_s42
+import subprocess
+import sys
+
+subprocess.run([sys.executable, "scripts/check_leakage.py"], check=True)
+subprocess.run([sys.executable, "scripts/run_analysis.py"], check=True)
 A = json.loads(Path("runs/analysis/analysis.json").read_text())
 A["status"]
 """),
     md("## RQ1: models"),
     code("""
 p = Path("runs/analysis/results_table.md")
-display(Markdown(p.read_text() if p.exists() else "_no runs yet_"))
+display(Markdown(p.read_text(encoding="utf8") if p.exists() else "_no runs yet_"))
 for t in A.get("pairwise_tests", []):
     print(f"{t['a']} vs {t['b']}: Δ macro-F1 = {t['delta']:+.4f} [{t['lo']:+.4f}, {t['hi']:+.4f}], permutation p = {t['perm_p_value']:.4g}")
-for f in ("class_distribution", "rq1_per_class_f1", "calibration"):
+for f in ("performance", "training_bilstm", "class_distribution", "rq1_per_class_f1", "calibration"):
     if Path(f"figures/{f}.png").exists():
         display(Image(f"figures/{f}.png"))
 """),
     md("## RQ2: confusion vs valence/arousal distance"),
     code("""
 for k in ("rq2_model_vs_distance", "rq2_human_vs_distance", "rq2_model_vs_human"):
-    print(k, A.get(k, "TBD"))
+    print(k, A.get(k, "No matching artifacts"))
 for f in ("rq2_model_confusion_vs_distance", "rq2_human_confusion_vs_distance", "rq2_model_confusion", "rq2_human_confusion"):
     if Path(f"figures/{f}.png").exists():
         display(Image(f"figures/{f}.png"))
 """),
     md("## RQ3: does the embedding space recover valence/arousal?"),
     code("""
-print(json.dumps(A.get("rq3", "TBD"), indent=1, default=str)[:3000])
+for f in ("bilstm_pca","frozen_transfer"):
+    if Path(f"figures/{f}.png").exists():
+        display(Image(f"figures/{f}.png"))
+print(A.get("probes"))
+print(json.dumps(A.get("rq3", "No matching artifacts"), indent=1, default=str)[:3000])
 for f in ("rq3_layerwise_valence", "rq3_layerwise_arousal", "rq3_pca_finetuned", "rq3_pca_base", "rq3_pca_random"):
     if Path(f"figures/{f}.png").exists():
         display(Image(f"figures/{f}.png"))
 """),
     md("## RQ4: mixed emotions"),
     code("""
-print(A.get("rq4_human_vs_model", "TBD"))
+print(A.get("rq4_human_vs_model", "No matching artifacts"))
 for f in ("rq4_human_npmi", "rq4_model_npmi", "rq4_cardinality"):
     if Path(f"figures/{f}.png").exists():
         display(Image(f"figures/{f}.png"))
 """),
     md("## RQ5: transfer to cognitive distortions"),
     code("""
-print(A.get("rq5_paired_differences", "TBD"))
+print(A.get("frozen_transfer"))
+print(A.get("rq5_paired_differences", "No matching artifacts"))
 if Path("figures/rq5_learning_curves.png").exists():
     display(Image("figures/rq5_learning_curves.png"))
 """),

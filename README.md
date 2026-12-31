@@ -15,9 +15,11 @@ label, or collapse to one? Does emotion knowledge transfer to detecting CBT
 > guess which labels Reddit annotators might apply to short English comments.
 > They must not be used to assess, diagnose or make decisions about anyone.
 
-**Status:** code, tests, CI, notebooks and the classical baseline are done and
-verified. GPU results are `TBD` until the Kaggle notebook has been run. No number
-in this README was typed by hand: each one comes from a file in `runs/`.
+**Phase 1 audit.** Two full CPU runs are available. On the cleaned 5,379-comment
+test set, [TF-IDF](runs/tfidf_lr/metrics.json) scored **0.463** macro-F1 and
+[BiLSTM](runs/bilstm/metrics.json) scored **0.437**. The original TF-IDF result
+below uses all 5,427 test examples. The historical analysis snapshot only covers
+TF-IDF. Full transformer, neural probe comparisons and transfer scores remain TBD.
 
 ---
 
@@ -31,9 +33,9 @@ in this README was typed by hand: each one comes from a file in `runs/`.
 | **RQ4** | Does the model reproduce human mixed-emotion patterns? | NPMI co-occurrence (human vs model), label cardinality distributions |
 | **RQ5** | Does emotion fine-tuning help detect cognitive distortions, especially with little data? | Learning curves at 10/25/50/100% of the thinking-traps data, 3 seeds, vanilla vs GoEmotions-tuned encoder |
 
-## Headline findings
+## Original benchmark and early findings
 
-Results from real runs only. Anything not yet run is `TBD`.
+This section records the original benchmark. The cleaned [TF-IDF analysis](runs/analysis/analysis.json) now includes the human and baseline distance tests, output-score probes and mixed-label counts. The neural comparisons await the GPU run.
 
 1. **A tuned classical baseline is strong.** TF-IDF + one-vs-rest logistic regression
    reaches **0.471 test macro-F1 (95% CI 0.448 to 0.490)** on CPU in under a minute.
@@ -46,15 +48,14 @@ Results from real runs only. Anything not yet run is `TBD`.
    most-confused pairs (rater says one, consensus says the other) are grief/sadness,
    remorse/sadness, confusion/curiosity and anger/annoyance. The most co-labelled
    pairs (NPMI) are fear/nervousness, grief/sadness and anger/annoyance. *(Real data.)*
-   Whether this follows valence/arousal distance statistically is **TBD** (it needs
-   the NRC VAD table).
+   The cleaned analysis includes the NRC VAD distance test.
 4. RQ1 transformer gap: **TBD**
-5. RQ2 model confusion vs VA distance: **TBD**
-6. RQ3 probing: **TBD**
-7. RQ4 model co-occurrence and cardinality: **TBD**
+5. RQ2 transformer confusion vs VA distance: **TBD**
+6. RQ3 transformer probing: **TBD**
+7. RQ4 transformer co-occurrence and cardinality: **TBD**
 8. RQ5 transfer: **TBD**
 
-## Results (RQ1)
+## Original split results (RQ1)
 
 Test set (5,427 comments). Macro-F1 uses per-class thresholds tuned on dev. The CI
 is a 1,000-replicate percentile bootstrap over test examples. "± std" is over
@@ -73,7 +74,16 @@ LoRA rank 16, BiLSTM max-pooling) are produced in `runs/analysis/results_table.m
 by `make analysis`. Pairwise significance (paired bootstrap + approximate
 randomization, 10,000 permutations) goes in `runs/analysis/analysis.json`.
 
-**Leakage check** (`scripts/check_leakage.py`, real). No comment id appears in two splits, the vectorizer is fit on train only, and thresholds and hyperparameters are chosen on dev only. Some short generic comments do repeat verbatim across splits (32 exact train/test text matches, e.g. "Thank you.", "This is amazing"), covering 42 test items once case and whitespace are normalised. Dropping those 42 lowers the baseline from 0.471 to **0.463 (95% CI 0.444 to 0.479)**, a small drop inside the original CI. The Kaggle notebook reports this deduplicated score for every model. One process caveat: I saw the test score of a first, hand-picked setting (C=4, balanced, 0.460) before running the dev sweep. The final setting (C=1) was chosen by dev score alone.
+**Leakage audit.** The [original reproduction](runs/original.json) scores
+0.471 on 5,427 examples and 0.463 after excluding 42 train matches. The current
+protocol preserves 43,410 training examples, excludes 49 development matches
+and removes 48 test rows seen in training or development. The resulting
+43,410 / 5,377 / 5,379 splits share zero IDs and zero texts after case folding
+and whitespace normalization. This check does not detect paraphrases. Run
+`python scripts/check_leakage.py` with local predictions to recheck every model.
+Vectorizers fit on training text. The sweep, checkpoint selection and decision
+thresholds use development data. An exploratory C=4 balanced test score was
+seen before the sweep. The final C=1 setting won on development data alone.
 
 The baseline's hyperparameters were chosen on **dev** (`scripts/tune_tfidf.py`;
 results in `runs/tfidf_sweep.json`). C ∈ {0.5, 1, 2, 4, 8} × class_weight ∈ {none,
@@ -91,9 +101,9 @@ the Kaggle run.
 | ![](figures/rq2_human_confusion.png) Raters vs consensus soft confusion (test set) | real data |
 | ![](figures/rq4_human_npmi.png) Human co-labelling (NPMI, train) | real data |
 | `figures/rq1_per_class_f1.png`, `figures/calibration.png` | baseline only for now |
-| `figures/rq2_model_confusion_vs_distance.png`, `rq2_human_confusion_vs_distance.png` | TBD (needs model + VAD) |
+| `figures/rq2_model_confusion_vs_distance.png`, `rq2_human_confusion_vs_distance.png` | TF-IDF and human annotations |
 | `figures/rq3_layerwise_valence.png`, `rq3_layerwise_arousal.png`, `rq3_pca_*.png` | TBD |
-| `figures/rq4_model_npmi.png`, `rq4_cardinality.png` | TBD |
+| `figures/rq4_model_npmi.png`, `rq4_cardinality.png` | TF-IDF and human annotations |
 | `figures/rq5_learning_curves.png` | TBD |
 | `figures/attributions.html` (Integrated Gradients highlights) | TBD |
 
@@ -125,17 +135,35 @@ See **[LEARNING.md](LEARNING.md)** for a file-by-file walkthrough with worked nu
 ## Reproduce
 
 ```bash
-make install       # pinned deps + package (Python 3.10+)
-make test          # 56 unit tests
+make install       # pinned deps + package (Python 3.11+)
+make test          # unit and integration tests
 make smoke         # every training path on CPU, about 1 minute
 make baseline      # TF-IDF + LR, real numbers, about 1 minute on CPU
 make vad           # builds data/emotion_vad.csv from the official NRC VAD lexicon
 make analysis      # all figures + runs/analysis/analysis.json from whatever is in runs/
 ```
 
-GPU training runs in `notebooks/train_kaggle.ipynb` on a free Kaggle GPU (3 to 4 hours
-in one session). Download `circumplex_results.zip`, unzip it at the repo root, and run
-`make analysis`.
+### Kaggle training and restart
+
+Import [train_kaggle.ipynb](notebooks/train_kaggle.ipynb) into a private notebook.
+Enable Internet and a CUDA GPU. Paste the pushed commit from `git rev-parse HEAD`
+into `REVISION`. Budget roughly 3 to 5 hours on a T4, including the three seeds,
+four ablations, probes, transfer and packaging. This is a planning estimate
+based on the individual stage budgets. Hardware, downloads and early stopping
+can change it substantially.
+
+- For one pass, leave `TRAIN_ONLY = False` and `RESTORE = None`. Save a version
+  with Run All. For a durable break, run with `TRAIN_ONLY = True` first and
+  verify that the saved output contains `runs/revision.txt` and model files.
+- In a fresh notebook, attach the saved private output. Set `RESTORE = Path("...")`
+  to the mounted directory containing `runs/`, or both final ZIPs. Use the same
+  commit, set `TRAIN_ONLY = False` and run all cells. Existing local runs take
+  precedence. Saved neural epochs, finished fits, transfer rows and individual
+  embedding files are reused. An interrupted epoch or transfer fit repeats.
+  Files lost before any output was saved cannot be recovered.
+- Keep both `circumplex_results.zip` and `circumplex_checkpoints.zip` private.
+  Extract results into a separate workspace for analysis. The results include
+  embeddings for all three encoders. Rebuild the local VAD table with `make vad`.
 
 Every run writes `runs/<name>/` with the resolved `config.yaml` (plus git commit,
 torch/CUDA versions, GPU name), `metrics.json`, `curve.csv`, `predictions.npz` and
@@ -146,11 +174,11 @@ torch/CUDA versions, GPU name), `metrics.json`, `curve.csv`, `predictions.npz` a
 
 | Resource | Source | Licence | Notes |
 |---|---|---|---|
-| GoEmotions (simplified splits) | HF `google-research-datasets/go_emotions` (config `simplified`), with the same files at github.com/google-research/google-research/tree/master/goemotions/data as fallback | Apache-2.0 (google-research repo) | 43,410 / 5,426 / 5,427, checked on load. Downloaded at runtime |
+| GoEmotions (simplified splits) | [Google Research](https://github.com/google-research/google-research/tree/master/goemotions/data) | Apache-2.0 | 43,410 / 5,426 / 5,427 before cleaning. Downloaded at runtime. |
 | GoEmotions rater-level data | storage.googleapis.com/gresearch/goemotions | same release | Only `id`, `rater_id`, label columns used. Author/subreddit columns dropped on load |
 | Ekman + sentiment mappings | `ekman_mapping.json`, `sentiment_mapping.json` from the release | Apache-2.0 | vendored unchanged in `data/goemotions/` |
-| NRC VAD Lexicon (Aug 2018 release; Mohammad, ACL 2018) | saifmohammad.com/WebPages/nrc-vad.html | Free for research use; commercial use requires a licence from NRC (as stated in the `textdata` R package docs; the official terms page could not be reached from the build sandbox, so confirm it there) | Downloaded at runtime into `data/cache/` (gitignored). The 27-row derived table `data/emotion_vad.csv` is also generated at runtime and gitignored. Nothing from the lexicon is committed |
-| Thinking traps (Sharma et al., 2023) | github.com/behavioral-data/Cognitive-Reframing, `data/thinking_traps.jsonl` | CC BY-NC-ND 4.0 | 1,077 lines → 698 unique thoughts, 14 traps after merging spelling variants. Downloaded at runtime, never redistributed |
+| NRC VAD Lexicon (Aug 2018, Mohammad) | [Lexicon and terms of use](https://saifmohammad.com/WebPages/nrc-vad.html) | Non-commercial research and education. No redistribution. Contact the author for commercial licensing. | Downloaded locally. Both the lexicon and derived 27-row table are excluded from Git and the ZIPs. |
+| Thinking traps (Sharma et al., 2023) | [Cognitive Reframing](https://github.com/behavioral-data/Cognitive-Reframing) | [CC BY-NC-ND 4.0](https://github.com/behavioral-data/Cognitive-Reframing/blob/main/LICENSE.md) | Research only. Downloaded at runtime and excluded from Git and the ZIPs. |
 
 The Shreevastava & Foltz (2021) Kaggle distortion dataset was the other candidate. It
 could not be inspected from the build environment (Kaggle was unreachable), and the
