@@ -48,11 +48,11 @@ def test_train_and_reload_reproduces_predictions(tmp_path, cfg_path):
     ):
         assert (run / f).exists(), f
     model, tok, cfg2 = load_trained(run, torch.device("cpu"))
-    from circumplex.data import load_goemotions
+    from circumplex.data import clean_splits, load_goemotions
     from circumplex.evaluate import predict_proba
     from circumplex.train import make_loaders
 
-    splits = load_goemotions(cfg2.data.source, cfg2.data.cache_dir)
+    splits = clean_splits(load_goemotions(cfg2.data.source, cfg2.data.cache_dir))
     test = {"test": splits["test"].subset(cfg2.data.eval_subsample, cfg2.seed)}
     probs = predict_proba(model, make_loaders(test, tok, cfg2)["test"], torch.device("cpu"))
     np.testing.assert_allclose(probs, np.load(run / "predictions.npz")["test_probs"], atol=1e-5)

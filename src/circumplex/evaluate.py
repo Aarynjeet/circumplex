@@ -217,13 +217,20 @@ def approximate_randomization(
     """
     rng = np.random.default_rng(seed)
     observed = abs(macro_f1(y, pred_a) - macro_f1(y, pred_b))
+    # Swapping a row changes TP, FP and FN by a fixed vector. Batch the sums.
+    base = np.concatenate(counts(y, pred_a))
+    total = base + np.concatenate(counts(y, pred_b))
+    diff = pred_b.astype(float) - pred_a
+    changes = np.hstack((diff * y, diff * (1 - y), -diff * y))
+
+    def scores(c):
+        return _prf_from_counts(*np.split(c, 3, axis=1))[2].mean(axis=1)
+
     hits = 0
-    for _ in range(n_perm):
-        swap = rng.random(len(y)) < 0.5
-        a = np.where(swap[:, None], pred_b, pred_a)
-        b = np.where(swap[:, None], pred_a, pred_b)
-        if abs(macro_f1(y, a) - macro_f1(y, b)) >= observed:
-            hits += 1
+    for i in range(0, n_perm, 128):
+        swap = rng.random((min(128, n_perm - i), len(y))) < 0.5
+        c = base + swap @ changes
+        hits += int((np.abs(scores(c) - scores(total - c)) >= observed).sum())
     return {"abs_delta": observed, "p_value": (hits + 1) / (n_perm + 1), "n_perm": n_perm}
 
 
@@ -242,6 +249,15 @@ def full_report(
 
     Thresholds are tuned on dev only; test is touched once with them.
     """
+    for targets, scores in ((dev_y, dev_probs), (test_y, test_probs)):
+        if (
+            targets.shape != (len(targets), len(EMOTIONS))
+            or targets.shape != scores.shape
+            or not len(targets)
+        ):
+            raise ValueError("Expected matching nonempty N x 28 matrices")
+        if not np.isin(targets, [0, 1]).all() or not ((scores >= 0) & (scores <= 1)).all():
+            raise ValueError("Invalid targets or probabilities")
     thresholds = tune_thresholds(dev_y, dev_probs)
     report: dict[str, Any] = {"thresholds": dict(zip(EMOTIONS, thresholds.tolist(), strict=True))}
     for tag, thr in (("fixed_0.5", 0.5), ("tuned", thresholds)):

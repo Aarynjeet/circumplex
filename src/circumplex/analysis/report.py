@@ -10,20 +10,41 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from circumplex.evaluate import apply_thresholds, approximate_randomization, paired_bootstrap
+from circumplex.evaluate import (
+    apply_thresholds,
+    approximate_randomization,
+    macro_f1,
+    paired_bootstrap,
+    tune_thresholds,
+)
+from circumplex.labels import EMOTIONS
 
 SEED_SUFFIX = re.compile(r"_s\d+$")
 
 
-def load_run(run_dir: Path) -> dict[str, Any]:
+def load_run(run_dir: Path, splits=None) -> dict[str, Any]:
     """Read one run's metrics and predictions (thresholded with its dev-tuned thresholds)."""
     with (run_dir / "metrics.json").open() as f:
         m = json.load(f)
     p = np.load(run_dir / "predictions.npz")
-    thr = np.array(list(m["thresholds"].values()))
+    thr = np.array([m["thresholds"][e] for e in EMOTIONS])
+    for part in ("dev", "test"):
+        y, probs = p[f"{part}_y"], p[f"{part}_probs"]
+        if splits is not None and (
+            not np.array_equal(p[f"{part}_ids"], splits[part].ids)
+            or not np.array_equal(y, splits[part].y)
+        ):
+            raise ValueError(f"{run_dir}: stale {part} split, regenerate predictions")
+        if probs.shape != y.shape or not ((probs >= 0) & (probs <= 1)).all():
+            raise ValueError("Invalid scores")
+    if not np.array_equal(thr, tune_thresholds(p["dev_y"], p["dev_probs"])):
+        raise ValueError("Thresholds do not match dev")
+    if not np.isclose(macro_f1(y, apply_thresholds(probs, thr)), m["tuned"]["macro_f1"]):
+        raise ValueError("Stale metrics")
     return {
         "name": run_dir.name,
         "metrics": m,
+        "test_ids": p["test_ids"],
         "test_y": p["test_y"],
         "test_probs": p["test_probs"],
         "test_pred": apply_thresholds(p["test_probs"], thr),
@@ -95,7 +116,9 @@ def pairwise_tests(
         if a not in by_name or b not in by_name:
             continue
         ra, rb = by_name[a], by_name[b]
-        if not np.array_equal(ra["test_y"], rb["test_y"]):
+        if not np.array_equal(ra["test_ids"], rb["test_ids"]) or not np.array_equal(
+            ra["test_y"], rb["test_y"]
+        ):
             raise ValueError(f"{a} and {b} were scored on different test sets")
         y = ra["test_y"]
         out.append(

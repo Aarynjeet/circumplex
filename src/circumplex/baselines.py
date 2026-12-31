@@ -11,6 +11,7 @@ import argparse
 import logging
 from typing import Any
 
+import joblib
 import numpy as np
 import scipy.sparse as sp
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -18,7 +19,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.multiclass import OneVsRestClassifier
 
 from circumplex.config import ExperimentConfig, load_config
-from circumplex.data import load_goemotions
+from circumplex.data import clean_splits, load_goemotions
 from circumplex.evaluate import full_report, most_confident_errors, write_jsonl
 from circumplex.utils import RunDir, set_seed, timer
 
@@ -56,7 +57,7 @@ class TfidfLogReg:
                 max_iter=1000,
                 random_state=seed,
             ),
-            n_jobs=-1,
+            n_jobs=2,
         )
 
     def _features(self, texts: list[str], fit: bool = False) -> sp.csr_matrix:
@@ -86,7 +87,7 @@ def run_baseline(cfg: ExperimentConfig) -> dict[str, Any]:
     set_seed(cfg.seed)
     run = RunDir(cfg.output.runs_dir, cfg.name)
     run.save_config(cfg.to_dict())
-    splits = load_goemotions(cfg.data.source, cfg.data.cache_dir)
+    splits = clean_splits(load_goemotions(cfg.data.source, cfg.data.cache_dir))
     train = splits["train"].subset(cfg.data.subsample, cfg.seed)
     dev = splits["dev"].subset(cfg.data.eval_subsample, cfg.seed)
     test = splits["test"].subset(cfg.data.eval_subsample, cfg.seed)
@@ -94,6 +95,8 @@ def run_baseline(cfg: ExperimentConfig) -> dict[str, Any]:
     model = TfidfLogReg(cfg.baseline, cfg.seed)
     with timer() as t:
         model.fit(train.texts, train.y)
+    if cfg.output.save_checkpoint:
+        joblib.dump((model.word, model.char, model.clf), run.path / "model.joblib", compress=3)
     dev_probs, test_probs = model.predict_proba(dev.texts), model.predict_proba(test.texts)
     np.savez_compressed(
         run.path / "predictions.npz",

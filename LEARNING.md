@@ -179,7 +179,8 @@ Read it like a pipeline:
 5. **Head** `Linear(512, 28)`: 28 logits, one independent score per label.
 6. **Sigmoid** turns each logit into a probability *independently*. They don't sum
    to 1. Untrained, all logits ≈ 0 so all p ≈ 0.5, and a 0.5 threshold switches on
-   15 labels. Training pushes most logits strongly negative.
+   15 of the 28 labels in this seed-0 example. All 28 scores are present. The
+   selected count depends on the scores and thresholds.
 7. **Thresholds**: per-class values tuned on dev (section 7) decide which labels
    are on.
 

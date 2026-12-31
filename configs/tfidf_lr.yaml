@@ -1,6 +1,9 @@
 # Classical baseline: TF-IDF features + one-vs-rest logistic regression (CPU).
 base: base.yaml
 name: tfidf_lr
+model:
+  type: tfidf_lr
+  name: logistic_regression
 baseline:
   word_ngrams: [1, 2]
   char_ngrams: [2, 5]     # char n-grams help with typos and slang

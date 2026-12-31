@@ -9,6 +9,9 @@ venv/
 
 # downloaded data (re-downloadable; some licenses forbid redistribution)
 data/cache/
+NRC-VAD-Lexicon*.txt
+thinking_traps.jsonl
+PROJECT_SUMMARY.md
 # derived from the NRC VAD lexicon at runtime (`make vad`); not redistributed
 data/emotion_vad.csv
 
@@ -16,6 +19,23 @@ data/emotion_vad.csv
 runs/*
 !runs/README.md
 !runs/results_summary.json
+!runs/original.json
+!runs/bilstm/
+runs/bilstm/*
+!runs/bilstm/metrics.json
+!runs/bilstm/config.yaml
+!runs/bilstm/curve.csv
+!runs/bilstm/frozen_transfer.csv
+!runs/analysis/
+runs/analysis/*
+!runs/analysis/analysis.json
+!runs/analysis/leakage.json
+!runs/analysis/results_table.md
+!runs/traces.txt
+figures/attributions.html
+space_out/
+kaggle.json
+*.part
 !runs/tfidf_sweep.json
 !runs/tfidf_lr/
 runs/tfidf_lr/*
@@ -26,3 +46,12 @@ runs/tfidf_lr/*
 *.bin
 *.safetensors
 *.zip
+*.log
+.env*
+*.joblib
+*.npz
+*.pkl
+demo/model*/
+.kaggle/
+*.pem
+*.key

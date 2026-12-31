@@ -3,6 +3,7 @@ base: base.yaml
 name: bilstm
 model:
   type: bilstm
+  name: bilstm
   emb_dim: 300
   hidden_dim: 256
   num_layers: 1

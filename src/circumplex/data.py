@@ -100,7 +100,13 @@ def _load_github(cache_dir: Path) -> dict[str, Split]:
     for split in SPLITS:
         path = _download(f"{GITHUB_BASE}/{split}.tsv", cache_dir / "goemotions" / f"{split}.tsv")
         df = pd.read_csv(
-            path, sep="\t", header=None, names=["text", "labels", "id"], quoting=3, dtype=str
+            path,
+            sep="\t",
+            header=None,
+            names=["text", "labels", "id"],
+            quoting=3,
+            dtype=str,
+            keep_default_na=False,
         )
         out[split] = Split(
             texts=df["text"].tolist(),
@@ -152,6 +158,27 @@ def load_goemotions(source: str = "auto", cache_dir: str | Path = "data/cache") 
         if len(splits[split]) != n:
             raise ValueError(f"{split} has {len(splits[split])} rows, expected {n}")
     return splits
+
+
+def normalize(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def clean_splits(splits: dict[str, Split]) -> dict[str, Split]:
+    """Preserve train, exclude texts seen in earlier partitions, never filter backwards."""
+    seen, ids, result = set(), set(), {}
+    for key in SPLITS:
+        part = splits[key]
+        if ids.intersection(part.ids) or len(set(part.ids)) != len(part):
+            raise ValueError("Repeated comment id")
+        ids.update(part.ids)
+        keys = list(map(normalize, part.texts))
+        keep = [i for i, k in enumerate(keys) if k not in seen]
+        result[key] = Split(
+            *[[col[i] for i in keep] for col in (part.texts, part.label_ids, part.ids)]
+        )
+        seen.update(keys)
+    return result
 
 
 def class_counts(split: Split) -> pd.DataFrame:

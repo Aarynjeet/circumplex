@@ -85,13 +85,17 @@ class RunDir:
             "cuda": torch.version.cuda if torch.cuda.is_available() else None,
             "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         }
-        with (self.path / "config.yaml").open("w") as f:
+        tmp = self.path / "config.tmp"
+        with tmp.open("w") as f:
             yaml.safe_dump({**config, "_meta": meta}, f, sort_keys=False)
+        tmp.replace(self.path / "config.yaml")
 
     def save_metrics(self, metrics: dict[str, Any]) -> None:
         """Write ``metrics.json`` (numpy types are converted)."""
-        with (self.path / "metrics.json").open("w") as f:
-            json.dump(to_jsonable(metrics), f, indent=2)
+        tmp = self.path / "metrics.tmp"
+        with tmp.open("w") as f:
+            json.dump(to_jsonable(metrics), f, indent=2, allow_nan=False)
+        tmp.replace(self.path / "metrics.json")
 
     def log_curve(self, row: dict[str, Any]) -> None:
         """Append one row to ``curve.csv`` (header written on first call)."""
@@ -114,6 +118,8 @@ def to_jsonable(obj: Any) -> Any:
         return obj.tolist()
     if isinstance(obj, np.integer):
         return int(obj)
+    if isinstance(obj, float | np.floating) and not np.isfinite(obj):
+        return None
     if isinstance(obj, np.floating):
         return float(obj)
     return obj

@@ -32,11 +32,13 @@ def fmt(t: torch.Tensor, k: int = 6) -> str:
 
 
 @torch.no_grad()
-def trace_bilstm(model: BiLSTMClassifier, vocab: Vocab, text: str, thresholds: np.ndarray) -> None:
+def trace_bilstm(
+    model: BiLSTMClassifier, vocab: Vocab, text: str, thresholds: np.ndarray, max_len: int = 64
+) -> None:
     """Walk through BiLSTMClassifier.forward step by step, printing shapes and values."""
     model.eval()
     toks = simple_tokenize(text)
-    ids = vocab.encode(text, 64)
+    ids = vocab.encode(text, max_len)
     print("tokens        :", toks)
     print("token ids     :", ids)
     x_ids = torch.tensor([ids])
@@ -60,9 +62,9 @@ def trace_bilstm(model: BiLSTMClassifier, vocab: Vocab, text: str, thresholds: n
 
 
 @torch.no_grad()
-def trace_transformer(model, tok, text: str, thresholds: np.ndarray) -> None:
+def trace_transformer(model, tok, text: str, thresholds: np.ndarray, max_len: int = 64) -> None:
     """Walk through TransformerClassifier.forward, printing shapes and values."""
-    enc = tok(text, return_tensors="pt")
+    enc = tok(text, truncation=True, max_length=max_len, return_tensors="pt")
     print("tokens        :", tok.convert_ids_to_tokens(enc["input_ids"][0]))
     print("token ids     :", enc["input_ids"][0].tolist())
     emb = model.encoder.get_input_embeddings()(enc["input_ids"])
@@ -83,6 +85,10 @@ def _finish(logits: torch.Tensor, thresholds: np.ndarray) -> None:
     print(
         "sigmoid top-5 :", {EMOTIONS[j]: round(float(probs[j]), 4) for j in np.argsort(-probs)[:5]}
     )
+    for name, logit, prob, thr in zip(EMOTIONS, logits[0], probs, thresholds, strict=True):
+        print(
+            f"{name:16} logit {float(logit):8.4f}  p {prob:.5f}  threshold {thr:.2f}  selected {prob >= thr}"
+        )
     on = np.flatnonzero(probs >= thresholds)
     print("thresholds    :", {EMOTIONS[j]: float(thresholds[j]) for j in np.argsort(-probs)[:5]})
     print(
@@ -109,13 +115,13 @@ def main() -> None:
     run = Path(args.run)
     model, tok, cfg = load_trained(run, torch.device("cpu"))
     thresholds = np.array(
-        list(json.loads((run / "metrics.json").read_text())["thresholds"].values())
+        [json.loads((run / "metrics.json").read_text())["thresholds"][e] for e in EMOTIONS]
     )
     print(f"run: {run.name}  text: {args.text!r}")
     if cfg.model.type == "bilstm":
-        trace_bilstm(model, tok, args.text, thresholds)
+        trace_bilstm(model, tok, args.text, thresholds, cfg.data.max_len)
     else:
-        trace_transformer(model, tok, args.text, thresholds)
+        trace_transformer(model, tok, args.text, thresholds, cfg.data.max_len)
 
 
 if __name__ == "__main__":

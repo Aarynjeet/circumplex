@@ -1,9 +1,9 @@
-# Ablation: LoRA rank 16 (vs 8) with adapters on every linear layer
-# (query, key, value, and all "dense" layers: attention output + both FFN layers).
+# Ablation: LoRA rank 16 (vs 8) with adapters on query, key, value and attention output.
+# Both rank and target modules change in this comparison.
 base: ../transformer_lora.yaml
 name: abl_lora_r16_qkvo
 model:
   lora:
     r: 16
     alpha: 32
-    target_modules: [query, key, value, dense]
+    target_modules: [query, key, value, attention.output.dense]

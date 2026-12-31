@@ -3,7 +3,7 @@
 Per optimiser step this does, explicitly:
 
 1. forward under ``torch.autocast`` (fp16 on CUDA, plain fp32 on CPU)
-2. loss / grad_accum_steps, then ``scaler.scale(loss).backward()``
+2. sample-weighted loss, then ``scaler.scale(loss).backward()``
 3. every ``grad_accum_steps`` micro-batches: unscale, clip the gradient norm,
    ``scaler.step(optimizer)``, ``scaler.update()``, LR scheduler step, zero grads
 
@@ -17,8 +17,10 @@ import argparse
 import copy
 import logging
 import math
-from collections.abc import Iterable
-from dataclasses import dataclass, field
+import sys
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +31,14 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from circumplex.config import ExperimentConfig, TrainConfig, config_from_dict, load_config
-from circumplex.data import EncodedDataset, Split, Vocab, load_goemotions, make_collate
+from circumplex.data import (
+    EncodedDataset,
+    Split,
+    Vocab,
+    clean_splits,
+    load_goemotions,
+    make_collate,
+)
 from circumplex.evaluate import (
     apply_thresholds,
     full_report,
@@ -151,7 +160,11 @@ def _to_device(batch: dict[str, torch.Tensor], device: torch.device) -> dict[str
 
 
 def evaluate_dev(
-    model: nn.Module, loader: DataLoader, loss_fn: nn.Module, device: torch.device
+    model: nn.Module,
+    loader: DataLoader,
+    loss_fn: nn.Module,
+    device: torch.device,
+    tune: Callable = tune_thresholds,
 ) -> dict[str, float]:
     """Dev loss, macro-F1 at 0.5, and macro-F1 with thresholds tuned on dev itself.
 
@@ -172,7 +185,7 @@ def evaluate_dev(
     return {
         "dev_loss": float(np.sum(losses) / len(Y)),
         "dev_macro_f1_at_0.5": macro_f1(Y, apply_thresholds(P, 0.5)),
-        "dev_macro_f1_tuned": macro_f1(Y, apply_thresholds(P, tune_thresholds(Y, P))),
+        "dev_macro_f1_tuned": macro_f1(Y, apply_thresholds(P, tune(Y, P))),
     }
 
 
@@ -186,6 +199,8 @@ def fit(
     run: RunDir | None = None,
     checkpoint_path: Path | None = None,
     save_frozen: bool = False,
+    resume_path: Path | None = None,
+    tune: Callable = tune_thresholds,
 ) -> FitResult:
     """Train ``model`` in place and leave it holding the best-on-dev weights.
 
@@ -220,13 +235,43 @@ def fit(
         np.linspace(0, len(train_loader), cfg.evals_per_epoch + 1, dtype=int)[1:].tolist()
     )  # micro-batch indices after which to evaluate, e.g. {678, 1357} for 2 per epoch
 
+    eval_points = {
+        min(len(train_loader), math.ceil(i / cfg.grad_accum_steps) * cfg.grad_accum_steps)
+        for i in eval_points
+    }
+    if not len(train_loader) or cfg.epochs < 1 or not eval_points:
+        raise ValueError("Training requires batches, epochs and evaluation points")
     result = FitResult()
     best_state: dict[str, torch.Tensor] | None = None
     bad_evals, step, running, n_running = 0, 0, 0.0, 0
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
 
+    start_epoch = 0
+    if resume_path is not None and resume_path.exists():
+        state = torch.load(resume_path, map_location="cpu", weights_only=True)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        scaler.load_state_dict(state["scaler"])
+        torch.set_rng_state(state["rng"])
+        if device.type == "cuda" and state["cuda"] is not None:
+            torch.cuda.set_rng_state_all(state["cuda"])
+        if train_loader.generator is not None:
+            train_loader.generator.set_state(state["generator"])
+        result = FitResult(**state["result"])
+        step, bad_evals, best_state = result.steps, state["bad"], state["best"]
+        start_epoch = state["next_epoch"]
+        if run:
+            for row in result.history:
+                run.log_curve(row)
+        if checkpoint_path and best_state is not None:
+            checkpoint = {**model.state_dict(), **best_state} if save_frozen else best_state
+            torch.save(checkpoint, checkpoint_path)
+        del state
+    started = time.perf_counter()
     with timer() as clock:
-        for epoch in range(cfg.epochs):
+        for epoch in range(start_epoch, cfg.epochs):
+            accumulated = 0
             model.train()
             optimizer.zero_grad(set_to_none=True)
             for i, batch in enumerate(train_loader, start=1):
@@ -234,19 +279,29 @@ def fit(
                 with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
                     logits = model(batch["input_ids"], batch["attention_mask"])  # (B, 28)
                     loss = loss_fn(logits.float(), batch["labels"])  # scalar
-                scaler.scale(loss / cfg.grad_accum_steps).backward()  # grads accumulate in .grad
-                running += loss.item()
-                n_running += 1
+                size = len(logits)
+                accumulated += size
+                # Sum examples then divide once, including partial accumulation windows.
+                scaler.scale(loss * size if cfg.grad_accum_steps > 1 else loss).backward()
+                running += loss.item() * size
+                n_running += size
 
                 last_in_epoch = i == len(train_loader)
                 if i % cfg.grad_accum_steps == 0 or last_in_epoch:
+                    if cfg.grad_accum_steps > 1:
+                        for param in model.parameters():
+                            if param.grad is not None:
+                                param.grad.div_(accumulated)
+                    accumulated = 0
                     scaler.unscale_(optimizer)  # back to true gradient scale before clipping
                     nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
+                    previous_scale = scaler.get_scale()
                     scaler.step(optimizer)  # skipped automatically if grads hit inf/nan
                     scaler.update()
-                    scheduler.step()
+                    if scaler.get_scale() >= previous_scale:
+                        scheduler.step()
+                        step += 1
                     optimizer.zero_grad(set_to_none=True)
-                    step += 1
 
                 done = cfg.max_steps is not None and step >= cfg.max_steps
                 if dev_loader is not None and (i in eval_points or done):
@@ -255,7 +310,7 @@ def fit(
                         "step": step,
                         "lr": scheduler.get_last_lr()[0],
                         "train_loss": running / max(1, n_running),
-                        **evaluate_dev(model, dev_loader, loss_fn, device),
+                        **evaluate_dev(model, dev_loader, loss_fn, device, tune),
                     }
                     running, n_running = 0.0, 0
                     result.history.append(row)
@@ -287,7 +342,34 @@ def fit(
                     break
             if done:
                 break
-    result.steps, result.seconds = step, clock["seconds"]
+            if resume_path is not None:
+                temporary = resume_path.with_suffix(".tmp")
+                torch.save(
+                    {
+                        "model": model.state_dict(),
+                        "optimizer": optimizer.state_dict(),
+                        "scheduler": scheduler.state_dict(),
+                        "scaler": scaler.state_dict(),
+                        "rng": torch.get_rng_state(),
+                        "cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
+                        "generator": train_loader.generator.get_state()
+                        if train_loader.generator
+                        else None,
+                        "next_epoch": epoch + 1,
+                        "bad": bad_evals,
+                        "best": best_state,
+                        "result": {
+                            **asdict(result),
+                            "steps": step,
+                            "seconds": result.seconds + time.perf_counter() - started,
+                        },
+                    },
+                    temporary,
+                )
+                temporary.replace(resume_path)
+
+    result.steps = step
+    result.seconds += clock["seconds"]
     if best_state is not None:
         model.load_state_dict(best_state, strict=False)
     return result
@@ -359,7 +441,7 @@ def make_loaders(
             batch_size=cfg.train.batch_size if is_train else cfg.train.eval_batch_size,
             shuffle=is_train,
             collate_fn=collate,
-            num_workers=cfg.train.num_workers,
+            num_workers=cfg.train.num_workers if sys.platform != "win32" else 0,
             generator=torch.Generator().manual_seed(cfg.seed) if is_train else None,
         )
     return loaders
@@ -367,7 +449,7 @@ def make_loaders(
 
 def prepare(cfg: ExperimentConfig) -> Prepared:
     """Load data, build tokenizer/vocab and model, and the three DataLoaders."""
-    splits = load_goemotions(cfg.data.source, cfg.data.cache_dir)
+    splits = clean_splits(load_goemotions(cfg.data.source, cfg.data.cache_dir))
     splits = {
         "train": splits["train"].subset(cfg.data.subsample, cfg.seed),
         "dev": splits["dev"].subset(cfg.data.eval_subsample, cfg.seed),
@@ -391,12 +473,17 @@ def run_experiment(cfg: ExperimentConfig) -> dict[str, Any]:
     set_seed(cfg.seed)
     device = get_device()
     run = RunDir(cfg.output.runs_dir, cfg.name)
+    resume = run.path / "resume.pt"
+    if resume.exists():
+        previous = config_from_dict(yaml.safe_load((run.path / "config.yaml").read_text()))
+        if previous != cfg or cfg.model.name == "tiny-random":
+            raise ValueError("Incompatible resume. Use a fresh run name.")
     run.save_config(cfg.to_dict())
     prep = prepare(cfg)
     params = count_parameters(prep.model)
     log.info("model %s: %s params", cfg.model.type, params)
     if isinstance(prep.tokenizer, Vocab):
-        (run.path / "vocab.txt").write_text("\n".join(prep.tokenizer.itos))
+        (run.path / "vocab.txt").write_text("\n".join(prep.tokenizer.itos), encoding="utf8")
     else:
         save_tokenizer(prep.tokenizer, run.path)
 
@@ -412,6 +499,7 @@ def run_experiment(cfg: ExperimentConfig) -> dict[str, Any]:
         run,
         ckpt,
         save_frozen=cfg.model.name == "tiny-random",
+        resume_path=resume if cfg.model.name != "tiny-random" else None,
     )
 
     dev_probs = predict_proba(prep.model, prep.loaders["dev"], device)
@@ -435,7 +523,7 @@ def run_experiment(cfg: ExperimentConfig) -> dict[str, Any]:
     metrics = {
         "run": cfg.name,
         "model_type": cfg.model.type,
-        "model_name": cfg.model.name,
+        "model_name": cfg.model.name if cfg.model.type == "transformer" else "bilstm",
         "params": params,
         "train_seconds": result.seconds,
         "optimizer_steps": result.steps,
@@ -446,6 +534,7 @@ def run_experiment(cfg: ExperimentConfig) -> dict[str, Any]:
         **report,
     }
     run.save_metrics(metrics)
+    resume.unlink(missing_ok=True)
     log.info(
         "test macro-F1: %.4f @0.5, %.4f tuned",
         report["fixed_0.5"]["macro_f1"],
@@ -466,7 +555,7 @@ def load_trained(
     with (run_dir / "config.yaml").open() as f:
         cfg = config_from_dict(yaml.safe_load(f))
     if cfg.model.type == "bilstm":
-        tokenizer: Any = Vocab((run_dir / "vocab.txt").read_text().split("\n")[2:])
+        tokenizer: Any = Vocab((run_dir / "vocab.txt").read_text(encoding="utf8").split("\n")[2:])
     else:
         tokenizer = build_tokenizer(str(run_dir / "tokenizer"))
     # Full fine-tuning saved every weight, so skip downloading pretrained ones.

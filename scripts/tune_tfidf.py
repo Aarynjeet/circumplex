@@ -14,7 +14,7 @@ import logging
 
 from circumplex.baselines import TfidfLogReg
 from circumplex.config import load_config
-from circumplex.data import load_goemotions
+from circumplex.data import clean_splits, load_goemotions
 from circumplex.evaluate import apply_thresholds, macro_f1, tune_thresholds
 
 
@@ -28,16 +28,18 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     cfg = load_config(args.config, [f"data.source={args.source}"] if args.source else None)
-    splits = load_goemotions(cfg.data.source, cfg.data.cache_dir)
+    splits = clean_splits(load_goemotions(cfg.data.source, cfg.data.cache_dir))
     train, dev = splits["train"], splits["dev"]
     # Note: thresholds are tuned and scored on the same dev set here, so these
     # numbers are optimistic; they are only used to rank settings.
+    features = TfidfLogReg(cfg.baseline, cfg.seed)
+    X = features._features(train.texts, fit=True)
+    D = features._features(dev.texts)
     results = []
     for C, cw in itertools.product(args.C, [None, "balanced"]):
-        model = TfidfLogReg({**cfg.baseline, "C": C, "class_weight": cw}, cfg.seed).fit(
-            train.texts, train.y
-        )
-        probs = model.predict_proba(dev.texts)
+        model = TfidfLogReg({**cfg.baseline, "C": C, "class_weight": cw}, cfg.seed)
+        model.clf.fit(X, train.y)
+        probs = model.clf.predict_proba(D)
         row = {
             "C": C,
             "class_weight": cw,

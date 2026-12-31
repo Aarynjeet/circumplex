@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
+from scipy.stats import rankdata
 
 from circumplex.labels import EMOTIONS, EMOTIONS_27
 
@@ -68,6 +68,16 @@ def human_confusion(raw: pd.DataFrame, gold: pd.DataFrame) -> np.ndarray:
     rater = merged[[f"{e}_r" for e in EMOTIONS]].to_numpy()
     consensus = merged[[f"{e}_g" for e in EMOTIONS]].to_numpy()
     return soft_confusion(consensus, rater)
+
+
+def held_out_raters(raw: pd.DataFrame, ids: list[str]) -> tuple[np.ndarray, int]:
+    """Remove each vote, retain rows with at least one remaining two-vote consensus."""
+    rows = raw[raw["id"].isin(ids) & ~raw["example_very_unclear"].astype(bool)]
+    votes = rows[EMOTIONS].to_numpy(dtype=int)
+    others = rows.groupby("id")[EMOTIONS].transform("sum").to_numpy(dtype=int) - votes
+    consensus = (others >= 2).astype(int)
+    keep = consensus.any(axis=1)
+    return soft_confusion(consensus[keep], votes[keep]), int(keep.sum())
 
 
 def to_27(M: np.ndarray) -> np.ndarray:
@@ -117,12 +127,22 @@ def mantel_test(
     """
     rng = np.random.default_rng(seed)
     a = _upper(A)
-    rho = float(spearmanr(a, _upper(B), nan_policy="omit").statistic)
+    b = _upper(B)
+    if not np.isfinite([a, b]).all() or not np.ptp(a) or not np.ptp(b):
+        raise ValueError("Mantel correlation needs complete, nonconstant pair scores")
+    x, y = rankdata(a), rankdata(b)
+    x -= x.mean()
+    y -= y.mean()
+    denom = np.linalg.norm(x) * np.linalg.norm(y)
+    rho = float(x @ y / denom)
+    ranks = np.zeros_like(B, dtype=float)
+    i, j = np.triu_indices_from(B, k=1)
+    ranks[i, j] = ranks[j, i] = y
     K = A.shape[0]
     null = np.empty(n_perm)
     for k in range(n_perm):
         p = rng.permutation(K)
-        null[k] = spearmanr(a, _upper(B[np.ix_(p, p)]), nan_policy="omit").statistic
+        null[k] = x @ ranks[p[i], p[j]] / denom
     if alternative == "less":
         hits = np.sum(null <= rho)
     elif alternative == "greater":

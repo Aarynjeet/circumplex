@@ -190,7 +190,7 @@ def _deep_merge(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
 
 
 def _load_yaml_with_base(path: Path) -> dict[str, Any]:
-    with path.open() as f:
+    with path.open(encoding="utf8") as f:
         raw = yaml.safe_load(f) or {}
     base = raw.pop("base", None)
     if base is None:

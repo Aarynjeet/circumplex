@@ -35,7 +35,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from circumplex.config import ExperimentConfig, load_config
-from circumplex.data import EncodedDataset, make_collate
+from circumplex.data import EncodedDataset, load_goemotions, make_collate, normalize
 from circumplex.evaluate import apply_thresholds, macro_f1, micro_f1
 from circumplex.models.transformer import TransformerClassifier, build_encoder, build_tokenizer
 from circumplex.train import build_loss, encode_texts, fit, load_trained
@@ -66,13 +66,18 @@ def load_thinking_traps(cache_dir: str | Path = "data/cache") -> tuple[list[str]
     path = Path(cache_dir) / "thinking_traps" / "thinking_traps.jsonl"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(TRAPS_URL, path)  # noqa: S310
+        tmp = path.with_suffix(".part")
+        urllib.request.urlretrieve(TRAPS_URL, tmp)  # noqa: S310
+        tmp.replace(path)
     labels: dict[str, set[str]] = defaultdict(set)
-    with path.open() as f:
+    originals = {}
+    with path.open(encoding="utf8") as f:
         for line in f:
             row = json.loads(line)
             text = row["prompt"].strip().removesuffix("->").strip()
-            labels[text].add(normalize_label(row["completion"]))
+            labels[originals.setdefault(normalize(text), text)].add(
+                normalize_label(row["completion"])
+            )
     texts = sorted(labels)
     return texts, [sorted(labels[t]) for t in texts]
 
@@ -126,13 +131,22 @@ def build_transfer_model(
     return TransformerClassifier(encoder, n_labels, cfg.model.dropout)
 
 
-def run_transfer(cfg: ExperimentConfig) -> pd.DataFrame:
-    """Run the full grid (inits x fractions x seeds); write ``results.csv`` and ``summary.json``."""
+def transfer_data(cfg: ExperimentConfig):
     t = cfg.transfer
-    device = get_device()
-    run = RunDir(cfg.output.runs_dir, cfg.name)
-    run.save_config(cfg.to_dict())
     texts, label_sets = load_thinking_traps(cfg.data.cache_dir)
+    source = load_goemotions(cfg.data.source, cfg.data.cache_dir)
+    seen = {normalize(text) for split in source.values() for text in split.texts}
+    texts, label_sets = map(
+        list,
+        zip(
+            *[
+                (text, labs)
+                for text, labs in zip(texts, label_sets, strict=True)
+                if normalize(text) not in seen
+            ],
+            strict=True,
+        ),
+    )
     names = sorted({lab for s in label_sets for lab in s})
     Y = np.array([[float(n in s) for n in names] for s in label_sets], dtype=np.float32)
     if cfg.data.subsample:
@@ -148,6 +162,24 @@ def run_transfer(cfg: ExperimentConfig) -> pd.DataFrame:
     }
     log.info("thinking traps: %s", stats)
 
+    return texts, Y, names, parts, stats
+
+
+def run_transfer(cfg: ExperimentConfig) -> pd.DataFrame:
+    """Run the full grid (inits x fractions x seeds); write ``results.csv`` and ``summary.json``."""
+    t = cfg.transfer
+    device = get_device()
+    run = RunDir(cfg.output.runs_dir, cfg.name)
+    prior = run.path / "results.csv"
+    if prior.exists():
+        import yaml
+
+        from circumplex.config import config_from_dict
+
+        if config_from_dict(yaml.safe_load((run.path / "config.yaml").read_text())) != cfg:
+            raise ValueError("Use a new transfer run name when changing configuration")
+    run.save_config(cfg.to_dict())
+    texts, Y, names, parts, stats = transfer_data(cfg)
     tokenizer = build_tokenizer(str(Path(t["emotion_run"]) / "tokenizer"))
     collate = make_collate(int(tokenizer.pad_token_id))
     enc = encode_texts(tokenizer, texts, cfg.data.max_len)
@@ -158,19 +190,29 @@ def run_transfer(cfg: ExperimentConfig) -> pd.DataFrame:
         gen = torch.Generator().manual_seed(seed) if shuffle else None
         return DataLoader(ds, batch_size=bs, shuffle=shuffle, collate_fn=collate, generator=gen)
 
-    rows = []
+    rows = pd.read_csv(prior).to_dict("records") if prior.exists() else []
     for frac in t.get("fractions", [0.1, 0.25, 0.5, 1.0]):
         for seed in t.get("seeds", [0, 1, 2]):
             rng = np.random.default_rng(seed)
             n_train = max(4, int(round(frac * len(parts["train"]))))
-            train_idx = np.sort(rng.choice(parts["train"], n_train, replace=False))
+            train_idx = np.sort(rng.permutation(parts["train"])[:n_train])
             for init in t.get("inits", ["vanilla", "emotion"]):
+                if any((r["fraction"], r["seed"], r["init"]) == (frac, seed, init) for r in rows):
+                    continue
                 set_seed(seed)  # same head init / dropout / order for both inits
                 model = build_transfer_model(init, cfg, len(names), tokenizer)
+                set_seed(seed)
+                model.head.reset_parameters()
                 loss_fn = build_loss(cfg.train, Y[train_idx])
                 dev_loader = loader(parts["dev"], False, seed)
                 res = fit(
-                    model, loader(train_idx, True, seed), dev_loader, loss_fn, cfg.train, device
+                    model,
+                    loader(train_idx, True, seed),
+                    dev_loader,
+                    loss_fn,
+                    cfg.train,
+                    device,
+                    tune=tune_global_threshold,
                 )
                 dev_p, test_p = (
                     _predict(model, dev_loader, device),
@@ -193,7 +235,8 @@ def run_transfer(cfg: ExperimentConfig) -> pd.DataFrame:
                 }
                 log.info("transfer %s", row)
                 rows.append(row)
-                pd.DataFrame(rows).to_csv(run.path / "results.csv", index=False)
+                pd.DataFrame(rows).to_csv(prior.with_suffix(".tmp"), index=False)
+                prior.with_suffix(".tmp").replace(prior)
                 del model
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
