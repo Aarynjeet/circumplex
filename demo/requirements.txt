@@ -1,5 +1,6 @@
-# Hugging Face Space (CPU) requirements. The Space installs this repo as a package.
---extra-index-url https://download.pytorch.org/whl/cpu
+# Gradio ZeroGPU Space. Keep CUDA support for hosted inference.
+spaces
+safetensors>=0.4.3
 torch==2.9.1
 transformers==4.57.1
 peft==0.17.1

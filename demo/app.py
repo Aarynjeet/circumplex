@@ -1,5 +1,5 @@
 # ruff: noqa: E402
-"""CPU demo. Load only trusted, locally trained artifacts."""
+"""Gradio demo for local CPU use or a ZeroGPU Space."""
 
 from __future__ import annotations
 
@@ -8,6 +8,10 @@ import os
 import sys
 from functools import lru_cache
 from pathlib import Path
+
+HOSTED = bool(os.getenv("SPACE_ID"))
+if HOSTED:
+    import spaces
 
 import gradio as gr
 import numpy as np
@@ -56,6 +60,8 @@ POSITIONS = {
 
 
 def available():
+    if (ROOT / "model/model.safetensors").exists():
+        return {"RoBERTa full (seed 42)": ROOT / "model"}
     base = ROOT / "runs"
     dirs = [base / name for name in ("bilstm", "tfidf_lr", "roberta_lora_s42", "roberta_full_s42")]
     if os.getenv("CIRCUMPLEX_MODEL_DIR"):
@@ -72,6 +78,19 @@ def available():
 def load(path):
     metrics = json.loads((path / "metrics.json").read_text())
     thresholds = np.array([metrics["thresholds"][e] for e in EMOTIONS])
+    if (path / "model.safetensors").exists():
+        from safetensors.torch import load_model
+        from transformers import RobertaConfig, RobertaModel, RobertaTokenizerFast
+
+        from circumplex.config import load_config
+        from circumplex.models.transformer import TransformerClassifier
+
+        cfg = load_config(path / "config.yaml")
+        encoder = RobertaModel(RobertaConfig.from_pretrained(path), add_pooling_layer=False)
+        model = TransformerClassifier(encoder, len(EMOTIONS), cfg.model.dropout)
+        load_model(model, str(path / "model.safetensors"), strict=True)
+        tok = RobertaTokenizerFast.from_pretrained(path / "tokenizer", local_files_only=True)
+        return model.eval(), tok, cfg, thresholds
     if metrics["model_type"] == "tfidf_lr":
         import joblib
 
@@ -94,7 +113,8 @@ def predict(text, model, tok, cfg):
         else:
             enc = tok(text, truncation=True, max_length=cfg.data.max_len, return_tensors="pt")
             ids, mask = enc["input_ids"], enc["attention_mask"]
-        scores = torch.sigmoid(model(ids, mask))[0].numpy()
+        device = next(model.parameters()).device
+        scores = torch.sigmoid(model(ids.to(device), mask.to(device)))[0].cpu().numpy()
     if scores.shape != (28,) or not ((scores >= 0) & (scores <= 1)).all():
         raise ValueError("Expected 28 probability scores")
     return scores
@@ -149,7 +169,7 @@ def analyse(text, name):
     mixed = len(set(on) - {"neutral"}) > 1
     summary = (
         ("**Mixed prediction**" if mixed else "**Predicted labels**")
-        + " ? "
+        + "  \n"
         + (", ".join(on) or "No scores crossed their thresholds.")
     )
     spans = []
@@ -188,10 +208,10 @@ def build_demo():
                     label="Comment",
                     lines=3,
                     max_lines=6,
-                    placeholder="I?m excited to move, but I?ll miss this place.",
+                    placeholder="I'm excited to move, but I'll miss this place.",
                 )
                 model = gr.Radio(
-                    models, value=models[0], label="Switch models to compare the same comment"
+                    models, value=models[0], label="Model", interactive=len(models) > 1
                 )
                 submit = gr.Button("Analyse comment", variant="primary")
                 gr.Examples(
@@ -225,6 +245,11 @@ def build_demo():
                 api_name="analyse" if i == 0 else False,
             )
     return app
+
+
+if HOSTED:
+    load(ROOT / "model")[0].to("cuda")
+    analyse = spaces.GPU(duration=30)(analyse)
 
 
 if __name__ == "__main__":
