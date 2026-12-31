@@ -62,7 +62,12 @@ def compare_human_model(y: np.ndarray, pred: np.ndarray, min_count: int = 5) -> 
     ok = ~np.isnan(h) & ~np.isnan(m)
     rho = spearmanr(h[ok], m[ok]).statistic if ok.sum() > 2 else float("nan")
     card_h, card_m = y.sum(1), pred.sum(1)
+    mixed = card_h > 1
+    recovered = ((y * pred).sum(1) >= 2) & mixed
     return {
+        "mixed_gold": int(mixed.sum()),
+        "recovered_two": int(recovered.sum()),
+        "exact_mixed": int((mixed & (y == pred).all(1)).sum()),
         "npmi_spearman": float(rho),
         "n_pairs_compared": int(ok.sum()),
         "pairs_cooccurring_human": int((cooccurrence_counts(y)[iu] > 0).sum()),

@@ -20,10 +20,11 @@ import argparse
 import logging
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from circumplex.analysis.probing import extract_features, save_features
-from circumplex.data import load_goemotions
+from circumplex.data import clean_splits, load_goemotions
 from circumplex.labels import NUM_LABELS
 from circumplex.models.transformer import TransformerClassifier, build_encoder
 from circumplex.train import load_trained, make_loaders
@@ -46,7 +47,7 @@ def main() -> None:
 
     finetuned, tokenizer, cfg = load_trained(run, device)
     cfg.train.eval_batch_size = args.batch_size
-    splits = load_goemotions(cfg.data.source, cfg.data.cache_dir)
+    splits = clean_splits(load_goemotions(cfg.data.source, cfg.data.cache_dir))
     splits = {s: splits[s].subset(cfg.data.eval_subsample, cfg.seed) for s in args.splits}
     loaders = make_loaders(splits, tokenizer, cfg)
 
@@ -63,9 +64,21 @@ def main() -> None:
                 enc = build_encoder(cfg.model.name, random_init=variant == "random")
             model = TransformerClassifier(enc, NUM_LABELS).to(device).eval()
         for split, loader in loaders.items():
-            feats = extract_features(model, loader, device)
             out = run / f"embeddings_{variant}_{split}.npz"
-            save_features(out, feats, splits[split].y, splits[split].ids)
+            if out.exists():
+                with np.load(out) as saved:
+                    if (
+                        np.array_equal(saved["ids"], splits[split].ids)
+                        and np.array_equal(saved["y"], splits[split].y)
+                        and all(np.isfinite(saved[k]).all() for k in ("cls", "mean"))
+                    ):
+                        log.info("Verified %s", out)
+                        continue
+                raise ValueError(f"Stale embeddings: {out}")
+            feats = extract_features(model, loader, device)
+            tmp = out.with_suffix(".tmp.npz")
+            save_features(tmp, feats, splits[split].y, splits[split].ids)
+            tmp.replace(out)
             log.info("wrote %s %s", out, feats["cls"].shape)
         if variant != "finetuned":
             del model

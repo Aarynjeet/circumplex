@@ -20,7 +20,7 @@ import pandas as pd
 
 from circumplex import plots
 from circumplex.analysis import confusion, cooccurrence, probing, report
-from circumplex.data import class_counts, load_goemotions, load_raw_annotations
+from circumplex.data import class_counts, clean_splits, load_goemotions, load_raw_annotations
 from circumplex.evaluate import reliability_curve
 from circumplex.labels import EMOTIONS, EMOTIONS_27, load_group_mapping
 from circumplex.utils import to_jsonable
@@ -43,15 +43,21 @@ def reorder(M27: np.ndarray, order: list[str]) -> np.ndarray:
     return M27[np.ix_(idx, idx)]
 
 
+def check_alignment(data, split):
+    if not np.array_equal(data["ids"], split.ids) or not np.array_equal(data["y"], split.y):
+        raise ValueError("Embeddings must match split IDs and labels")
+
+
 def main() -> None:  # noqa: C901 (a linear script of independent sections)
     """Run every analysis section whose inputs are available."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runs", default="runs")
     ap.add_argument("--figures", default="figures")
+    ap.add_argument("--main-run", default=None, help="model analysed for RQ2-RQ4 and RQ3")
+    ap.add_argument("--source", default="github")
     ap.add_argument(
-        "--main-run", default="roberta_full_s42", help="model analysed for RQ2-RQ4 and RQ3"
+        "--resume-probes", action="store_true", help="Reuse matching saved probe layers"
     )
-    ap.add_argument("--source", default="auto")
     ap.add_argument("--n-perm", type=int, default=10_000)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -61,7 +67,7 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
     results: dict = {"status": {}}
 
     # ------------------------------------------------------------------ data (always)
-    splits = load_goemotions(args.source)
+    splits = clean_splits(load_goemotions(args.source))
     counts = class_counts(splits["train"])
     counts.to_csv(out_dir / "train_class_counts.csv", index=False)
     plots.class_distribution(
@@ -102,6 +108,11 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
     gold = pd.DataFrame(test.y.astype(int), columns=EMOTIONS).assign(id=test.ids)
     raw = load_raw_annotations()
     H_conf = confusion.human_confusion(raw, gold)
+    results["ratings"] = int(
+        (raw["id"].isin(test.ids) & ~raw["example_very_unclear"].astype(bool)).sum()
+    )
+    held, n = confusion.held_out_raters(raw, test.ids)
+    results["held_out_ratings"] = n
     np.save(out_dir / "human_confusion.npy", H_conf)
     H27 = confusion.to_27(H_conf)
     plots.heatmap(
@@ -122,6 +133,9 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
         results["rq2_human_vs_distance"] = confusion.mantel_test(
             confusion.symmetrize(H27), dist, args.n_perm
         )
+        results["held_out_distance"] = confusion.mantel_test(
+            confusion.symmetrize(confusion.to_27(held)), dist, args.n_perm
+        )
         pairs_h = confusion.pair_table(H27, dist)
         s = results["rq2_human_vs_distance"]
         plots.confusion_vs_distance(
@@ -133,18 +147,27 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
 
     # ------------------------------------------------------------------ models (RQ1)
     run_dirs = report.find_runs(runs_dir)
-    runs = [report.load_run(d) for d in run_dirs]
+    runs = [report.load_run(d, splits) for d in run_dirs]
+    names = {d.name for d in run_dirs}
+    if args.main_run is None:
+        args.main_run = next(
+            (n for n in ("roberta_full_s42", "bilstm", "tfidf_lr") if n in names),
+            "roberta_full_s42",
+        )
+    results["focus"] = args.main_run
     results["status"]["runs_found"] = [r["name"] for r in runs]
     if runs:
         table = report.results_table(runs)
         table.to_csv(out_dir / "results_table.csv", index=False)
-        (out_dir / "results_table.md").write_text(report.markdown_table(table) + "\n")
+        (out_dir / "results_table.md").write_text(
+            report.markdown_table(table) + "\n", encoding="utf8"
+        )
         results["results_table"] = table.to_dict("records")
         names = {r["name"] for r in runs}
         candidates = [
-            (args.main_run, "tfidf_lr"),
-            (args.main_run, "bilstm"),
-            (args.main_run, "roberta_lora_s42"),
+            ("roberta_full_s42", "tfidf_lr"),
+            ("roberta_full_s42", "bilstm"),
+            ("roberta_full_s42", "roberta_lora_s42"),
             ("bilstm", "tfidf_lr"),
         ]
         results["pairwise_tests"] = report.pairwise_tests(
@@ -156,12 +179,42 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
             for r in runs
             if r["name"] in ("tfidf_lr", "bilstm", args.main_run, "roberta_lora_s42")
         ]
+        shown = shown or runs[:4]
+        plots.grouped_bars(
+            table.set_index("family")[["macro_f1_at_0_5", "macro_f1_mean", "micro_f1"]]
+            .set_axis(["Macro at 0.5", "Macro tuned", "Micro tuned"], axis=1)
+            .T,
+            fig / "performance.png",
+            "Classification on held-out comments",
+            "Decision rule",
+            "Mean test F1",
+        ) if len(table) <= 3 else plots.grouped_bars(
+            table.set_index("family")[["macro_f1_mean", "micro_f1"]].rename(
+                columns={"macro_f1_mean": "Macro", "micro_f1": "Micro"}
+            ),
+            fig / "performance.png",
+            "Development-tuned classification",
+            "Model family",
+            "Mean test F1",
+        )
+        for d in run_dirs:
+            if (d / "curve.csv").exists():
+                plots.lines(
+                    pd.read_csv(d / "curve.csv"),
+                    "step",
+                    ["train_loss", "dev_loss"],
+                    fig / f"training_{d.name}.png",
+                    f"{d.name} | Training and development loss",
+                    "Optimizer step",
+                    "Mean loss",
+                    labels=["Training", "Development"],
+                )
         plots.reliability_diagrams(
             {r["name"]: reliability_curve(r["test_y"], r["test_probs"]) for r in shown},
             fig / "calibration.png",
             {r["name"]: r["metrics"]["test_ece"] for r in shown},
         )
-        trio = [r for r in runs if r["name"] in ("tfidf_lr", "bilstm", args.main_run)]
+        trio = shown or runs[:4]
         f1 = pd.DataFrame(
             {
                 r["name"]: {e: v["f1"] for e, v in r["metrics"]["tuned"]["per_class"].items()}
@@ -176,6 +229,23 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
         )
         results["rq1_per_class_f1"] = f1.to_dict()
 
+    comparisons = {}
+    for r in runs:
+        y, pred = r["test_y"], r["test_pred"]
+        entry = {
+            "all_labels": cooccurrence.compare_human_model(y, pred),
+            "emotions_only": cooccurrence.compare_human_model(y[:, :27], pred[:, :27]),
+        }
+        for label, guesses in (("tuned", pred), ("fixed", r["test_probs"] >= 0.5)):
+            C = confusion.symmetrize(confusion.to_27(confusion.soft_confusion(y, guesses)))
+            if np.nanmax(C) > np.nanmin(C):
+                if vad is not None:
+                    entry[label] = confusion.mantel_test(C, dist, args.n_perm)
+                entry[label + "_human"] = confusion.mantel_test(
+                    C, confusion.symmetrize(H27), args.n_perm, alternative="greater"
+                )
+        comparisons[r["name"]] = entry
+    results["comparisons"] = comparisons
     main = next((r for r in runs if r["name"] == args.main_run), None)
     results["status"]["main_run"] = "available" if main else f"MISSING: {args.main_run}"
     if main is not None:
@@ -249,13 +319,49 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
         if Path(str(p).format("dev")).exists() and Path(str(p).format("test")).exists()
     }
     results["status"]["embeddings"] = sorted(have) or "MISSING: run scripts/extract_embeddings.py"
+    if vad is not None:
+        va = va_matrix(vad)
+        td, md = probing.example_va_targets(splits["dev"].y, va)
+        tt, mt = probing.example_va_targets(test.y, va)
+        results["probe_n"] = [int(md.sum()), int(mt.sum())]
+        probes = {}
+        for d in run_dirs:
+            with np.load(d / "predictions.npz") as p:
+                probes[d.name + "_scores"] = probing.ridge_probe(
+                    p["dev_probs"][md], td, p["test_probs"][mt], tt
+                )
+        b = runs_dir / "bilstm"
+        if (b / "pooled_test.npz").exists():
+            dev, tst = (np.load(b / f"pooled_{key}.npz") for key in ("dev", "test"))
+            for split, data in (("dev", dev), ("test", tst)):
+                check_alignment(data, splits[split])
+            for variant in ("random", "emotion"):
+                probes["bilstm_" + variant] = probing.ridge_probe(
+                    dev[variant][md], td, tst[variant][mt], tt
+                )
+            means = probing.emotion_means(tst["emotion"], tst["y"])
+            pca = probing.pca_alignment(means, va, n_perm=args.n_perm)
+            results["bilstm_pca"] = pca
+            plots.emotion_map(
+                np.array(pca["coords"])[:, :2],
+                EMOTIONS_27,
+                va[:, 0],
+                fig / "bilstm_pca.png",
+                "BiLSTM | Mean pooled representations by label",
+                "PC1",
+                "PC2",
+            )
+        results["probes"] = probes
     if have and vad is not None:
         va = va_matrix(vad)
         layer_tables, rq3 = {}, {}
         for v, p in have.items():
             dev, tst = np.load(str(p).format("dev")), np.load(str(p).format("test"))
+            check_alignment(dev, splits["dev"])
+            check_alignment(tst, test)
             for pool in ("cls", "mean"):
-                lt = probing.layerwise_probe(dev[pool], dev["y"], tst[pool], tst["y"], va)
+                progress = out_dir / f"progress_{v}_{pool}.csv" if args.resume_probes else None
+                lt = probing.layerwise_probe(dev[pool], dev["y"], tst[pool], tst["y"], va, progress)
                 layer_tables[f"{v}_{pool}"] = lt
                 lt.to_csv(out_dir / f"rq3_layers_{v}_{pool}.csv", index=False)
             last = tst["cls"].shape[0] - 1
@@ -305,11 +411,28 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
             )
 
     # ------------------------------------------------------------------ RQ5 (transfer)
+    frozen = runs_dir / "bilstm" / "frozen_transfer.csv"
+    if frozen.exists():
+        f = pd.read_csv(frozen)
+        wide = f.pivot(index=["fraction", "seed"], columns="init", values="test_macro_f1")
+        wide["difference"] = wide["emotion"] - wide["random"]
+        means = wide.groupby("fraction").mean().reset_index()
+        results["frozen_transfer"] = means.to_dict("records")
+        plots.lines(
+            means,
+            "fraction",
+            ["emotion", "random"],
+            fig / "frozen_transfer.png",
+            "Thinking traps | Frozen BiLSTM features, three seeds",
+            "Fraction of training prompts",
+            "Mean test macro-F1",
+            labels=["Emotion-trained", "Random initialization"],
+        )
     tr = runs_dir / "transfer" / "results.csv"
     results["status"]["transfer"] = (
         "available" if tr.exists() else "MISSING: run configs/transfer.yaml"
     )
-    if tr.exists():
+    if tr.exists() and (tr.parent / "metrics.json").exists():
         from circumplex.transfer import paired_seed_differences
 
         df = pd.read_csv(tr)

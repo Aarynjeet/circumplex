@@ -19,7 +19,8 @@ import numpy as np
 import torch
 
 from circumplex.analysis.attribution import integrated_gradients, to_html
-from circumplex.data import load_goemotions
+from circumplex.data import clean_splits, load_goemotions
+from circumplex.evaluate import most_confident_errors
 from circumplex.labels import EMOTIONS
 from circumplex.train import load_trained
 
@@ -36,8 +37,12 @@ def main() -> None:
     run = Path(args.run)
     model, tok, cfg = load_trained(run)
     device = next(model.parameters()).device
-    test = load_goemotions(cfg.data.source, cfg.data.cache_dir)["test"]
+    test = clean_splits(load_goemotions(cfg.data.source, cfg.data.cache_dir))["test"].subset(
+        cfg.data.eval_subsample, cfg.seed
+    )
     preds = np.load(run / "predictions.npz")
+    if not np.array_equal(preds["test_ids"], test.ids):
+        raise ValueError("Prediction IDs differ from test split")
     probs = preds["test_probs"]
 
     # Correct, confident, single-label examples spread over different emotions.
@@ -51,9 +56,10 @@ def main() -> None:
             seen.add(lab)
         if len(chosen) >= args.n_correct:
             break
-    errors = [json.loads(line) for line in (run / "errors.jsonl").read_text().splitlines()][
-        : args.n_errors
-    ]
+    thresholds = json.loads((run / "metrics.json").read_text())["thresholds"]
+    errors = most_confident_errors(
+        test.texts, y, probs, np.array([thresholds[e] for e in EMOTIONS]), args.n_errors
+    )
     for e in errors:
         chosen.append((e["text"], e["wrong_label"], f"error (gold: {', '.join(e['gold'])})"))
         chosen.append((e["text"], e["gold"][0], "same error, attributed to the gold label"))
@@ -63,7 +69,7 @@ def main() -> None:
         "<body style='font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;line-height:1.7'>",
         "<h2>Integrated Gradients token attributions</h2>",
         "<p>Green pushes the model toward the named emotion, red pushes away. "
-        "Baseline: pad embeddings; 50 interpolation steps.</p>",
+        f"Baseline: pad embeddings; {args.steps} interpolation steps.</p>",
     ]
     for text, label, kind in chosen:
         with torch.enable_grad():
@@ -75,7 +81,7 @@ def main() -> None:
         )
     parts.append("</body></html>")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text("\n".join(parts))
+    Path(args.out).write_text("\n".join(parts), encoding="utf8")
     print("wrote", args.out)
 
 

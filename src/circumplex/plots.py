@@ -24,7 +24,7 @@ INK_2 = "#52514e"
 MUTED = "#898781"
 GRID = "#e1e0d9"
 AXIS = "#c3c2b7"
-SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]  # categorical slots 1-3 (blue, orange, aqua)
+SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#704eb2"]  # categorical slots 1-3 (blue, orange, aqua)
 SEQ = LinearSegmentedColormap.from_list(
     "seq_blue",
     ["#f4f8fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"],
@@ -42,7 +42,7 @@ plt.rcParams.update(
         "axes.labelcolor": INK_2,
         "axes.titlecolor": INK,
         "axes.titlesize": 12,
-        "axes.titleweight": "semibold",
+        "axes.titleweight": "bold",
         "axes.labelsize": 10,
         "axes.spines.top": False,
         "axes.spines.right": False,
@@ -60,7 +60,7 @@ plt.rcParams.update(
         "legend.labelcolor": INK_2,
         "lines.linewidth": 2,
         "font.family": "sans-serif",
-        "savefig.dpi": 160,
+        "savefig.dpi": 200,
         "savefig.bbox": "tight",
     }
 )
@@ -118,7 +118,7 @@ def heatmap(
 
 
 def confusion_vs_distance(
-    pairs: pd.DataFrame, path: str | Path, title: str, stats_text: str, n_labels: int = 8
+    pairs: pd.DataFrame, path: str | Path, title: str, stats_text: str, n_labels: int = 5
 ) -> Path:
     """Scatter of symmetrised confusion vs VA distance, one dot per emotion pair."""
     fig, ax = plt.subplots(figsize=(7, 5))
@@ -138,8 +138,8 @@ def confusion_vs_distance(
             (r["va_distance"], r["confusion"]),
             fontsize=7.5,
             color=INK_2,
-            xytext=(5, -10 * (k % 4) + 4),
-            textcoords="offset points",
+            xytext=(1.04, 0.94 - 0.09 * k),
+            textcoords="axes fraction",
             arrowprops={"arrowstyle": "-", "color": AXIS, "linewidth": 0.6},
         )
     ax.set_xlabel("distance in valence-arousal space (NRC VAD)")
@@ -166,7 +166,7 @@ def reliability_diagrams(curves: dict[str, dict], path: str | Path, eces: dict[s
 
 def per_class_f1(f1: pd.DataFrame, path: str | Path, title: str) -> Path:
     """Dot plot: rows = emotions sorted by training frequency, one dot per model (<= 3)."""
-    models = list(f1.columns)[:3]
+    models = list(f1.columns)[:4]
     fig, ax = plt.subplots(figsize=(7, 8))
     y = np.arange(len(f1))
     for k, m in enumerate(models):
@@ -264,7 +264,9 @@ def grouped_bars(df: pd.DataFrame, path: str | Path, title: str, xlabel: str, yl
     w = 0.8 / len(cols)
     for k, c in enumerate(cols):
         ax.bar(x + (k - (len(cols) - 1) / 2) * w, df[c], width=w * 0.92, color=SERIES[k], label=c)
-    ax.set_xticks(x, df.index)
+    ax.set_xticks(
+        x, df.index, rotation=25 if len(x) > 6 else 0, ha="right" if len(x) > 6 else "center"
+    )
     ax.grid(axis="x", visible=False)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)

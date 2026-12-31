@@ -22,6 +22,7 @@ Probes are fit on dev embeddings and scored on test embeddings.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -29,8 +30,9 @@ import pandas as pd
 import torch
 from scipy.stats import pearsonr
 from sklearn.decomposition import PCA
-from sklearn.linear_model import RidgeCV
+from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score
+from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader
@@ -86,14 +88,19 @@ def example_va_targets(y: np.ndarray, va: np.ndarray) -> tuple[np.ndarray, np.nd
 def ridge_probe(
     X_train: np.ndarray, t_train: np.ndarray, X_test: np.ndarray, t_test: np.ndarray
 ) -> dict[str, float]:
-    """Standardise features, fit RidgeCV (alpha by internal CV), report held-out R^2."""
-    probe = make_pipeline(StandardScaler(), RidgeCV(alphas=ALPHAS))
+    """Standardise within each fold, fit ridge (alpha by internal CV), report held-out R^2."""
+    probe = GridSearchCV(
+        make_pipeline(StandardScaler(), Ridge(solver="cholesky")),
+        {"ridge__alpha": ALPHAS},
+        cv=5,
+        scoring="neg_mean_squared_error",
+    )
     probe.fit(X_train.astype(np.float32), t_train)
     pred = probe.predict(X_test.astype(np.float32))
     return {
         "valence_r2": float(r2_score(t_test[:, 0], pred[:, 0])),
         "arousal_r2": float(r2_score(t_test[:, 1], pred[:, 1])),
-        "alpha": float(probe[-1].alpha_),
+        "alpha": float(probe.best_params_["ridge__alpha"]),
     }
 
 
@@ -103,14 +110,33 @@ def layerwise_probe(
     feats_test: np.ndarray,
     y_test: np.ndarray,
     va: np.ndarray,
+    progress: Path | None = None,
 ) -> pd.DataFrame:
     """Probe every layer. ``feats_*`` are (n_layers+1, N, D). Returns one row per layer."""
     t_dev, m_dev = example_va_targets(y_dev, va)
     t_test, m_test = example_va_targets(y_test, va)
     rows = []
-    for layer in range(feats_dev.shape[0]):
+    if progress is not None:
+        digest = hashlib.sha256()
+        for array in (feats_dev, feats_test, y_dev, y_test, va, ALPHAS):
+            digest.update(str((array.shape, array.dtype)).encode())
+            digest.update(np.ascontiguousarray(array))
+        if progress.exists():
+            saved = pd.read_csv(progress, float_precision="round_trip")
+            if (
+                not saved["inputs"].eq(digest.hexdigest()).all()
+                or list(saved["layer"]) != list(range(len(saved)))
+                or len(saved) > len(feats_dev)
+            ):
+                raise ValueError(f"Stale probe progress: {progress}")
+            rows = saved.drop(columns="inputs").to_dict("records")
+    for layer in range(len(rows), feats_dev.shape[0]):
         r = ridge_probe(feats_dev[layer][m_dev], t_dev, feats_test[layer][m_test], t_test)
         rows.append({"layer": layer, **r})
+        if progress is not None:
+            tmp = progress.with_suffix(".tmp")
+            pd.DataFrame(rows).assign(inputs=digest.hexdigest()).to_csv(tmp, index=False)
+            tmp.replace(progress)
     return pd.DataFrame(rows)
 
 
@@ -139,8 +165,12 @@ def pca_alignment(
     for k in range(n_components):
         for d, dim in enumerate(("valence", "arousal")):
             r = pearsonr(Z[:, k], va[:, d]).statistic
-            null = np.array(
-                [pearsonr(Z[:, k], va[rng.permutation(27), d]).statistic for _ in range(n_perm)]
+            x = Z[:, k] - Z[:, k].mean()
+            y = va[:, d] - va[:, d].mean()
+            null = (
+                rng.permuted(np.tile(y, (n_perm, 1)), axis=1)
+                @ x
+                / (np.linalg.norm(x) * np.linalg.norm(y))
             )
             out[f"pc{k + 1}_{dim}_r"] = float(r)
             out[f"pc{k + 1}_{dim}_p"] = float((np.sum(np.abs(null) >= abs(r)) + 1) / (n_perm + 1))

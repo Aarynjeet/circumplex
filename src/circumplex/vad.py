@@ -29,7 +29,7 @@ from circumplex.utils import REPO_ROOT
 log = logging.getLogger(__name__)
 
 # Official Aug-2018 release URL (the same one the `textdata` R package uses).
-NRC_VAD_URL = "https://saifmohammad.com/WebDocs/VAD/NRC-VAD-Lexicon-Aug2018Release.zip"
+NRC_VAD_URL = "https://saifmohammad.com/WebDocs/Lexicons/NRC-VAD-Lexicon.zip"
 VAD_TABLE = REPO_ROOT / "data" / "emotion_vad.csv"
 
 #: If a label were missing from the lexicon, a documented substitute word would go
@@ -46,8 +46,19 @@ def download_nrc_vad(cache_dir: str | Path = "data/cache", url: str = NRC_VAD_UR
     if existing:
         return existing
     log.info("downloading %s", url)
-    with urllib.request.urlopen(url, timeout=60) as resp:  # noqa: S310
-        zipfile.ZipFile(io.BytesIO(resp.read())).extractall(cache)
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Circumplex/0.1 (+https://github.com/Aarynjeet/circumplex)",
+            "Accept": "*/*",
+        },
+    )
+    with (
+        urllib.request.urlopen(request, timeout=60) as resp,
+        zipfile.ZipFile(io.BytesIO(resp.read())) as archive,
+    ):
+        for filename in ("NRC-VAD-Lexicon.txt", "README.txt"):
+            archive.extract("NRC-VAD-Lexicon/" + filename, cache)
     found = _find_lexicon_file(cache)
     if not found:
         raise FileNotFoundError(f"no NRC-VAD-Lexicon*.txt found inside {url}")

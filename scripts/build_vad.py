@@ -1,7 +1,7 @@
 """Build ``data/emotion_vad.csv`` from the official NRC VAD lexicon.
 
 Downloads the lexicon from saifmohammad.com (needs internet), or reads a
-local copy with ``--lexicon path/to/NRC-VAD-Lexicon.txt``. Prints the table.
+local copy with ``--lexicon path/to/NRC-VAD-Lexicon.txt``. Reports coverage.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ def main() -> None:
     ap.add_argument("--lexicon", default=None, help="local NRC-VAD-Lexicon.txt (skips download)")
     args = ap.parse_args()
     table = build_emotion_vad_table(lexicon_path=args.lexicon)
-    print(table.to_string(index=False))
+    print(f"Mapped {len(table)} emotions. Keep the table local.")
 
 
 if __name__ == "__main__":
