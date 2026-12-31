@@ -137,7 +137,7 @@ def pairwise_tests(
 def markdown_table(df: pd.DataFrame) -> str:
     """The README results table (model | macro-F1 +/- CI | micro-F1 | params | time)."""
     lines = [
-        "| Model | Test macro-F1 (tuned) | 95% CI (seed 1) | macro-F1 @0.5 | micro-F1 | Ekman F1 | Sentiment F1 | ECE | Trainable params | Train time |",
+        "| Model | Test macro-F1 (tuned) | 95% CI (seed 42) | macro-F1 @0.5 | micro-F1 | Ekman F1 | Sentiment F1 | ECE | Trainable params | Train time |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for _, r in df.iterrows():

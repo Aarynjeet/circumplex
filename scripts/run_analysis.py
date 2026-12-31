@@ -169,10 +169,25 @@ def main() -> None:  # noqa: C901 (a linear script of independent sections)
             ("roberta_full_s42", "bilstm"),
             ("roberta_full_s42", "roberta_lora_s42"),
             ("bilstm", "tfidf_lr"),
+            ("roberta_lora_s42", "tfidf_lr"),
+            ("roberta_lora_s42", "bilstm"),
+            ("roberta_full_s43", "roberta_lora_s43"),
+            ("roberta_full_s44", "roberta_lora_s44"),
+            ("abl_bilstm_maxpool", "bilstm"),
+            ("abl_roberta_focal", "roberta_full_s42"),
+            ("abl_roberta_pos_weight", "roberta_full_s42"),
+            ("abl_lora_r16_qkvo", "roberta_lora_s42"),
         ]
         results["pairwise_tests"] = report.pairwise_tests(
             runs, [p for p in candidates if set(p) <= names], args.n_perm
         )
+        pd.DataFrame(results["pairwise_tests"]).to_csv(out_dir / "paired.csv", index=False)
+        pd.DataFrame(
+            {
+                r["name"]: {e: v["f1"] for e, v in r["metrics"]["tuned"]["per_class"].items()}
+                for r in runs
+            }
+        ).to_csv(out_dir / "per_label.csv", index_label="label")
 
         shown = [
             r

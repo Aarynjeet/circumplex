@@ -12,6 +12,7 @@ from circumplex.evaluate import macro_f1
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", type=Path, default=Path("runs"))
     parser.add_argument("--out", type=Path, default=Path("runs/analysis/leakage.json"))
     args = parser.parse_args()
     original = load_goemotions("github")
@@ -30,7 +31,7 @@ def main():
             "normalized_unique": len(seen.intersection(map(normalize, right.texts))),
             "affected_rows": sum(normalize(t) in seen for t in right.texts),
         }
-    for run in find_runs("runs"):
+    for run in find_runs(args.runs):
         r = load_run(run, clean)
         result["runs"][run.name] = macro_f1(r["test_y"], r["test_pred"])
     path = args.out

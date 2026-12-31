@@ -12,6 +12,7 @@ data/cache/
 NRC-VAD-Lexicon*.txt
 thinking_traps.jsonl
 PROJECT_SUMMARY.md
+/phase2-private/
 # derived from the NRC VAD lexicon at runtime (`make vad`); not redistributed
 data/emotion_vad.csv
 

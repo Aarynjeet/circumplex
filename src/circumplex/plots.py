@@ -258,6 +258,18 @@ def emotion_map(
 
 def grouped_bars(df: pd.DataFrame, path: str | Path, title: str, xlabel: str, ylabel: str) -> Path:
     """Columns of ``df`` = up to 3 series, index = categories (e.g. label cardinality)."""
+    df = df.rename(
+        index={
+            "abl_roberta_pos_weight": "Positive weights",
+            "abl_roberta_focal": "Focal loss",
+            "roberta_full": "Full RoBERTa",
+            "roberta_lora": "LoRA r8",
+            "abl_lora_r16_qkvo": "LoRA r16 QKVO",
+            "tfidf_lr": "TF-IDF",
+            "abl_bilstm_maxpool": "BiLSTM max",
+            "bilstm": "BiLSTM attention",
+        }
+    )
     cols = list(df.columns)[:3]
     fig, ax = plt.subplots(figsize=(7, 4))
     x = np.arange(len(df))
@@ -270,6 +282,7 @@ def grouped_bars(df: pd.DataFrame, path: str | Path, title: str, xlabel: str, yl
     ax.grid(axis="x", visible=False)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
-    ax.legend()
+    ax.legend(loc="upper right", ncol=len(cols))
+    ax.margins(y=0.18)
     ax.set_title(title, loc="left")
     return _save(fig, path)
