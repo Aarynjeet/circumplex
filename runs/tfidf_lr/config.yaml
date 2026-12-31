@@ -8,8 +8,8 @@ data:
   eval_subsample: null
   min_freq: 2
 model:
-  type: transformer
-  name: roberta-base
+  type: tfidf_lr
+  name: logistic_regression
   dropout: 0.1
   emb_dim: 300
   hidden_dim: 256
@@ -61,7 +61,7 @@ baseline:
   class_weight: null
 transfer: {}
 _meta:
-  git_commit: db0c51fa8c70cde1a0d0f1b3433112d54ea52354-dirty
-  torch_version: 2.9.1+cu128
+  git_commit: c2389caf524d473b304ba56b346ab65fc5e98314-dirty
+  torch_version: 2.9.1+cpu
   cuda: null
   device: cpu

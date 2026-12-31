@@ -1,0 +1,390 @@
+{
+  "status": {
+    "vad": "available",
+    "runs_found": [
+      "tfidf_lr"
+    ],
+    "main_run": "available",
+    "embeddings": "MISSING: run scripts/extract_embeddings.py",
+    "transfer": "MISSING: run configs/transfer.yaml"
+  },
+  "data": {
+    "sizes": {
+      "train": 43410,
+      "dev": 5377,
+      "test": 5379
+    },
+    "max_to_min_ratio": 184.66233766233765,
+    "train_label_cardinality": 1.1772172451019287,
+    "frac_multi_label_train": 0.16360285648468095
+  },
+  "rq4_human_top_pairs": [
+    {
+      "a": "fear",
+      "b": "nervousness",
+      "value": 0.37956744947519266
+    },
+    {
+      "a": "grief",
+      "b": "sadness",
+      "value": 0.2946673643079177
+    },
+    {
+      "a": "anger",
+      "b": "annoyance",
+      "value": 0.21721531810521993
+    },
+    {
+      "a": "disappointment",
+      "b": "sadness",
+      "value": 0.21300399843756973
+    },
+    {
+      "a": "confusion",
+      "b": "curiosity",
+      "value": 0.2107934576480479
+    },
+    {
+      "a": "remorse",
+      "b": "sadness",
+      "value": 0.19472389042428875
+    },
+    {
+      "a": "excitement",
+      "b": "joy",
+      "value": 0.17726837554980193
+    },
+    {
+      "a": "desire",
+      "b": "optimism",
+      "value": 0.15468614047680843
+    },
+    {
+      "a": "caring",
+      "b": "optimism",
+      "value": 0.13292012272352655
+    },
+    {
+      "a": "optimism",
+      "b": "pride",
+      "value": 0.10813064258588967
+    },
+    {
+      "a": "admiration",
+      "b": "pride",
+      "value": 0.10319256215060899
+    },
+    {
+      "a": "excitement",
+      "b": "surprise",
+      "value": 0.09335928118204435
+    },
+    {
+      "a": "anger",
+      "b": "disgust",
+      "value": 0.09182789462486152
+    },
+    {
+      "a": "annoyance",
+      "b": "disgust",
+      "value": 0.09095252382176729
+    },
+    {
+      "a": "annoyance",
+      "b": "disapproval",
+      "value": 0.07939597109961881
+    }
+  ],
+  "ratings": 19057,
+  "held_out_ratings": 12509,
+  "rq2_human_top_pairs": [
+    {
+      "a": "grief",
+      "b": "sadness",
+      "confusion": 0.06436219739292365
+    },
+    {
+      "a": "remorse",
+      "b": "sadness",
+      "confusion": 0.06310541310541311
+    },
+    {
+      "a": "confusion",
+      "b": "curiosity",
+      "confusion": 0.055724245617788784
+    },
+    {
+      "a": "anger",
+      "b": "annoyance",
+      "confusion": 0.05000216471301317
+    },
+    {
+      "a": "annoyance",
+      "b": "embarrassment",
+      "confusion": 0.04653470099694356
+    },
+    {
+      "a": "desire",
+      "b": "optimism",
+      "confusion": 0.04249902075989033
+    },
+    {
+      "a": "anger",
+      "b": "disgust",
+      "confusion": 0.04024043298754467
+    },
+    {
+      "a": "annoyance",
+      "b": "disgust",
+      "confusion": 0.039850383899631504
+    },
+    {
+      "a": "annoyance",
+      "b": "disappointment",
+      "confusion": 0.03844117619978578
+    },
+    {
+      "a": "admiration",
+      "b": "joy",
+      "confusion": 0.03798967024235201
+    },
+    {
+      "a": "approval",
+      "b": "pride",
+      "confusion": 0.037798795982986126
+    },
+    {
+      "a": "disgust",
+      "b": "embarrassment",
+      "confusion": 0.03674520205960368
+    },
+    {
+      "a": "caring",
+      "b": "optimism",
+      "confusion": 0.03666234237250307
+    },
+    {
+      "a": "disappointment",
+      "b": "disapproval",
+      "confusion": 0.036529644963379904
+    },
+    {
+      "a": "annoyance",
+      "b": "disapproval",
+      "confusion": 0.03585885447993618
+    }
+  ],
+  "rq2_human_vs_distance": {
+    "rho": -0.4111206691917502,
+    "p_value": 9.999000099990002e-05,
+    "n_pairs": 351,
+    "null_mean": -0.0006790122763442682,
+    "null_std": 0.05542607284738773,
+    "n_perm": 10000
+  },
+  "held_out_distance": {
+    "rho": -0.41602516549015717,
+    "p_value": 9.999000099990002e-05,
+    "n_pairs": 351,
+    "null_mean": -0.0005112765158018217,
+    "null_std": 0.05562348901745142,
+    "n_perm": 10000
+  },
+  "focus": "tfidf_lr",
+  "results_table": [
+    {
+      "family": "tfidf_lr",
+      "n_seeds": 1,
+      "macro_f1_mean": 0.4629202194233721,
+      "macro_f1_std": null,
+      "ci_lo": 0.4457534397018112,
+      "ci_hi": 0.4788806071502221,
+      "macro_f1_at_0_5": 0.2840391251683262,
+      "micro_f1": 0.5564521691151114,
+      "ekman_macro_f1": 0.5870567358447286,
+      "sentiment_macro_f1": 0.6544962886732242,
+      "test_ece": 0.00777114202377361,
+      "trainable_params": 4079852,
+      "train_minutes": 0.6327078983333194,
+      "device": "cpu"
+    }
+  ],
+  "pairwise_tests": [],
+  "rq1_per_class_f1": {
+    "tfidf_lr": {
+      "grief": 0.0,
+      "pride": 0.48,
+      "relief": 0.09302325581395349,
+      "nervousness": 0.3076923076923077,
+      "embarrassment": 0.42424242424242425,
+      "remorse": 0.6329113924050633,
+      "fear": 0.6236559139784946,
+      "desire": 0.37593984962406013,
+      "disgust": 0.4467005076142132,
+      "excitement": 0.3917525773195876,
+      "surprise": 0.47017543859649125,
+      "caring": 0.2548476454293629,
+      "realization": 0.33766233766233766,
+      "disappointment": 0.267515923566879,
+      "sadness": 0.5033112582781457,
+      "confusion": 0.40641711229946526,
+      "joy": 0.6114285714285714,
+      "anger": 0.4566929133858268,
+      "optimism": 0.56,
+      "disapproval": 0.3526448362720403,
+      "love": 0.7689161554192229,
+      "curiosity": 0.5258855585831063,
+      "amusement": 0.7848932676518884,
+      "annoyance": 0.3436807095343681,
+      "gratitude": 0.9154078549848943,
+      "approval": 0.3215962441314554,
+      "admiration": 0.6420664206642066,
+      "neutral": 0.6627056672760512
+    }
+  },
+  "comparisons": {
+    "tfidf_lr": {
+      "all_labels": {
+        "mixed_gold": 834,
+        "recovered_two": 241,
+        "exact_mixed": 160,
+        "npmi_spearman": 0.8367879966657407,
+        "n_pairs_compared": 60,
+        "pairs_cooccurring_human": 209,
+        "pairs_cooccurring_model": 269,
+        "cardinality_human_mean": 1.1671314239501953,
+        "cardinality_model_mean": 1.5283509946086633,
+        "cardinality_human_dist": {
+          "1": 0.8449525934188511,
+          "2": 0.14333519241494702,
+          "3": 0.011340397843465327,
+          "4": 0.0003718163227365681
+        },
+        "cardinality_model_dist": {
+          "0": 0.0384829894032348,
+          "1": 0.5188696783788809,
+          "2": 0.33556423126975277,
+          "3": 0.09202453987730061,
+          "4": 0.013013571295779885,
+          "5": 0.002044989775051125
+        },
+        "frac_multi_label_human": 0.1550474065811489,
+        "frac_multi_label_model": 0.4426473322178844
+      },
+      "emotions_only": {
+        "mixed_gold": 664,
+        "recovered_two": 202,
+        "exact_mixed": 139,
+        "npmi_spearman": 0.8630897317298797,
+        "n_pairs_compared": 46,
+        "pairs_cooccurring_human": 184,
+        "pairs_cooccurring_model": 243,
+        "cardinality_human_mean": 0.8371444344520569,
+        "cardinality_model_mean": 1.0448038668897563,
+        "cardinality_human_dist": {
+          "0": 0.2963376092210448,
+          "1": 0.5802193716304146,
+          "2": 0.11377579475738984,
+          "3": 0.009295408068414203,
+          "4": 0.0003718163227365681
+        },
+        "cardinality_model_dist": {
+          "0": 0.29466443576873025,
+          "1": 0.43707008737683584,
+          "2": 0.2085889570552147,
+          "3": 0.049637479085331844,
+          "4": 0.008551775422941067,
+          "5": 0.0014872652909462725
+        },
+        "frac_multi_label_human": 0.12344301914854063,
+        "frac_multi_label_model": 0.2682654768544339
+      },
+      "tuned": {
+        "rho": -0.17297682585052884,
+        "p_value": 0.000999900009999,
+        "n_pairs": 351,
+        "null_mean": -0.00030422259186169896,
+        "null_std": 0.05602595341151525,
+        "n_perm": 10000
+      },
+      "tuned_human": {
+        "rho": 0.5764181803771945,
+        "p_value": 9.999000099990002e-05,
+        "n_pairs": 351,
+        "null_mean": -0.0017805969927985976,
+        "null_std": 0.07961957251607163,
+        "n_perm": 10000
+      },
+      "fixed": {
+        "rho": -0.24019470430999323,
+        "p_value": 9.999000099990002e-05,
+        "n_pairs": 351,
+        "null_mean": 0.0004901168909262432,
+        "null_std": 0.054652036633624466,
+        "n_perm": 10000
+      },
+      "fixed_human": {
+        "rho": 0.39468574920605687,
+        "p_value": 9.999000099990002e-05,
+        "n_pairs": 351,
+        "null_mean": -0.0012273093464726977,
+        "null_std": 0.07082387518903566,
+        "n_perm": 10000
+      }
+    }
+  },
+  "rq2_model_vs_human": {
+    "rho": 0.5764181803771945,
+    "p_value": 9.999000099990002e-05,
+    "n_pairs": 351,
+    "null_mean": -0.0017805969927985976,
+    "null_std": 0.07961957251607163,
+    "n_perm": 10000
+  },
+  "rq2_model_vs_distance": {
+    "rho": -0.17297682585052884,
+    "p_value": 0.000999900009999,
+    "n_pairs": 351,
+    "null_mean": -0.00030422259186169896,
+    "null_std": 0.05602595341151525,
+    "n_perm": 10000
+  },
+  "rq4_human_vs_model": {
+    "mixed_gold": 834,
+    "recovered_two": 241,
+    "exact_mixed": 160,
+    "npmi_spearman": 0.8367879966657407,
+    "n_pairs_compared": 60,
+    "pairs_cooccurring_human": 209,
+    "pairs_cooccurring_model": 269,
+    "cardinality_human_mean": 1.1671314239501953,
+    "cardinality_model_mean": 1.5283509946086633,
+    "cardinality_human_dist": {
+      "1": 0.8449525934188511,
+      "2": 0.14333519241494702,
+      "3": 0.011340397843465327,
+      "4": 0.0003718163227365681
+    },
+    "cardinality_model_dist": {
+      "0": 0.0384829894032348,
+      "1": 0.5188696783788809,
+      "2": 0.33556423126975277,
+      "3": 0.09202453987730061,
+      "4": 0.013013571295779885,
+      "5": 0.002044989775051125
+    },
+    "frac_multi_label_human": 0.1550474065811489,
+    "frac_multi_label_model": 0.4426473322178844
+  },
+  "probe_n": [
+    3792,
+    3785
+  ],
+  "probes": {
+    "tfidf_lr_scores": {
+      "valence_r2": 0.46162497641387035,
+      "arousal_r2": 0.3938112909651602,
+      "alpha": 100.0
+    }
+  }
+}

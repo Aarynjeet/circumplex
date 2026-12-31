@@ -1,0 +1,28 @@
+{
+  "sizes": {
+    "train": 43410,
+    "dev": 5377,
+    "test": 5379
+  },
+  "runs": {
+    "tfidf_lr": 0.4629202194233721
+  },
+  "train/dev": {
+    "ids": 0,
+    "exact_unique": 41,
+    "normalized_unique": 46,
+    "affected_rows": 49
+  },
+  "train/test": {
+    "ids": 0,
+    "exact_unique": 32,
+    "normalized_unique": 37,
+    "affected_rows": 42
+  },
+  "dev/test": {
+    "ids": 0,
+    "exact_unique": 10,
+    "normalized_unique": 11,
+    "affected_rows": 14
+  }
+}

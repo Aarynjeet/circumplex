@@ -1,0 +1,55 @@
+name: bilstm
+seed: 42
+data:
+  source: github
+  cache_dir: data/cache
+  max_len: 64
+  subsample: null
+  eval_subsample: null
+  min_freq: 2
+model:
+  type: bilstm
+  name: bilstm
+  dropout: 0.3
+  emb_dim: 300
+  hidden_dim: 256
+  num_layers: 1
+  pooling: attention
+  glove_path: null
+  lora:
+    enabled: false
+    r: 8
+    alpha: 16
+    dropout: 0.1
+    target_modules:
+    - query
+    - value
+train:
+  epochs: 15
+  batch_size: 64
+  eval_batch_size: 128
+  grad_accum_steps: 1
+  lr: 0.002
+  weight_decay: 0.0
+  warmup_ratio: 0.05
+  max_grad_norm: 5.0
+  amp: true
+  patience: 3
+  evals_per_epoch: 1
+  max_steps: null
+  loss: bce
+  pos_weight: null
+  pos_weight_cap: 30.0
+  focal_gamma: 2.0
+  num_workers: 0
+output:
+  runs_dir: runs
+  save_checkpoint: true
+  n_bootstrap: 1000
+baseline: {}
+transfer: {}
+_meta:
+  git_commit: c2389caf524d473b304ba56b346ab65fc5e98314-dirty
+  torch_version: 2.9.1+cpu
+  cuda: null
+  device: cpu
