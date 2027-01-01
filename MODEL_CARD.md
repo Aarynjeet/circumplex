@@ -93,6 +93,9 @@ Token attributions describe the classifier’s response to the input.
   learns these ambiguities and inconsistencies.
 - **Sarcasm and context:** comments are judged without their thread, so sarcasm
   and replies are often misread (see `runs/*/errors.jsonl`).
+    In a manual browser check, the INT8 RoBERTa full model (seed 42) labeled
+    “oh great, another Monday” as **admiration**, missing a possible sarcastic
+    reading. This example is separate from the cleaned test evaluation.
 - **Rare emotions** (grief, pride, relief, nervousness) have few training
   examples and much less reliable predictions.
 

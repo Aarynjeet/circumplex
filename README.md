@@ -21,7 +21,7 @@ parameters. Full fine-tuning scored **0.522** with 124,076,572. The paired tests
 could not distinguish the two reliably. Emotion training showed no consistent
 benefit on a separate thinking-trap dataset.
 
-[Model card](MODEL_CARD.md) · [Worked examples](LEARNING.md) · [All results](results/README.md) · [Local demo](#try-the-model)
+[Live demo](https://huggingface.co/spaces/Kufio/circumplex) · [Model card](MODEL_CARD.md) · [Worked examples](LEARNING.md) · [All results](results/README.md) · [Run locally](#try-the-model)
 
 ## RQ1. Which models improved classification?
 
@@ -169,7 +169,20 @@ no consistent advantage.
 
 ## Try the model
 
-Run `python demo/app.py` after installing the demo dependencies and restoring
+[Open Circumplex on Hugging Face](https://huggingface.co/spaces/Kufio/circumplex).
+Choose **Mixed** and click **Analyze text** to see all 28 scores, their
+development thresholds and the illustrative valence–arousal map. The first
+analysis downloads a 125.2 MB model plus 16.4 MB for the tokenizer and runtime.
+Inference runs in your browser. Avoid private text. This demo is for research
+and teaching only and cannot assess anyone's mental health.
+
+The browser runs an INT8 ONNX export of the fully fine-tuned RoBERTa model (seed 42).
+On the same 5,379 cleaned test comments with unchanged per-label thresholds,
+the browser scored **0.516 macro-F1** and PyTorch scored **0.519**.
+These are single-seed scores. See the [browser benchmark](browser_demo/benchmark.json)
+and [local build instructions](browser_demo/README.md).
+
+For the local Gradio demo, run `python demo/app.py` after installing the demo dependencies and restoring
 trusted model files under `runs/`. For the full trained model, see the
 [private bundle instructions](results/README.md#demo). Token highlights use
 Integrated Gradients. The affect map is illustrative. Avoid entering private text.
