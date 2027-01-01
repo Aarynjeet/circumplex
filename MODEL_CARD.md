@@ -58,8 +58,10 @@ paired permutation tests between models.
 | RoBERTa full | 0.522 ± 0.003 | 0.499–0.536 |
 
 The transformer averages and standard deviations use seeds 42–44. Intervals
-resample test examples for seed 42 alone. The demo uses full seed 42
-(macro-F1 0.519), the reference run for the psychology analyses. The original
+resample test examples for seed 42 alone. The psychology analyses use the
+fully fine-tuned seed-42 PyTorch model (macro-F1 **0.519**). Its
+[INT8 browser export](browser_demo/benchmark.json) scored **0.516** on the
+same cleaned test set with unchanged development thresholds. The original
 unfiltered TF-IDF score was 0.471. The earlier CPU BiLSTM scored 0.437 on
 cleaned data. See [all eight families](results/results_table.md) and the
 [paired comparisons](results/paired.csv). The highest single-run result,
@@ -71,11 +73,11 @@ for this model. Performance varies substantially by category.
 
 ## Example and deployment
 
-For “Thank you so much, this made my day!” the demo model selected gratitude
+For “Thank you so much, this made my day!” the seed-42 PyTorch model selected gratitude
 (0.98967 against a 0.52 threshold). The trained BiLSTM also selected joy.
 See [both traces](results/traces.txt). Neural inputs truncate at 64 tokens.
 The demo accepts up to 1,000 characters. Avoid entering sensitive information.
-Token attributions describe the classifier’s response to the input.
+The local Gradio demo also offers token attributions.
 
 ## Known biases and risks
 

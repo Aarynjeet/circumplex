@@ -512,8 +512,8 @@ Conditioning on "j is not gold" matters. In row 2, predicting label 1 is
 *correct*, so it mustn't count as confusing 0 with 1.
 
 **Human version:** each rater is treated as a "predictor" of the consensus label,
-using the same formula over (comment, rater) pairs. Real result: the top
-rater confusions are grief→sadness (0.065), remorse→sadness (0.063),
+using the same formula over (comment, rater) pairs. Averaging both directions,
+the top rater confusions are grief↔sadness (0.064), remorse↔sadness (0.063),
 confusion↔curiosity (0.056) and anger↔annoyance (0.050) **(real)**.
 
 ### 10.2 The permutation (Mantel) test with toy numbers
@@ -615,7 +615,7 @@ Toy (tested): labels A and B always appear together, so NPMI = 1. A and C have
 P(A, C) = P(A)P(C), so NPMI = 0.
 
 Real human co-labelling (train): the top pairs are fear/nervousness (NPMI 0.38),
-grief/sadness (0.30), anger/annoyance (0.22), disappointment/sadness (0.21) and
+grief/sadness (0.29), anger/annoyance (0.22), disappointment/sadness (0.21) and
 confusion/curiosity (0.21) **(real)**. These are VA-adjacent pairs, which is
 encouraging for RQ2. Excluding neutral, the model’s pair rankings
 correlated with human rankings at ρ = 0.893 across 31 pairs occurring at least
