@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F8F5F8">
+<script src="theme.js"></script>
+<title>Circumplex · Emotion explorer</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><nav>
+<strong><svg viewBox="0 0 40 40" width="36" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="20" cy="20" r="17"/><ellipse cx="20" cy="20" rx="8" ry="17" transform="rotate(40 20 20)"/><circle cx="30" cy="8" r="5" fill="var(--accent)"/></svg>Circumplex</strong>
+<span class="private"><i></i> On-device inference</span><a href="#limits">Model details ↘</a>
+<button id="theme" type="button" aria-label="Dark mode" aria-pressed="false">
+<svg viewBox="0 0 24 24" width="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+<path class="moon" d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/>
+<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg>
+</button>
+</nav></header>
+<main>
+<div class="intro"><div><div class="kicker">GoEmotions &nbsp; / &nbsp; 28 labels</div>
+<h1>Emotion explorer</h1></div>
+<div id="metrics">Reading model details…</div></div>
+<div class="panels">
+<section class="entry">
+<label for="comment">Your comment</label>
+<div class="box"><textarea id="comment" maxlength="1000" placeholder="Write a short English comment…">I'm excited but also nervous about tomorrow.</textarea>
+<div class="line"><button id="clear">Clear</button><small id="count"></small></div></div>
+<div class="samples"><span>Try an example</span><button>Tomorrow</button><button>Gratitude</button><button>Mixed</button></div>
+<button id="run" disabled>Analyze text <span>→</span></button>
+<progress hidden aria-label="Model loading"></progress>
+<div id="status" role="status">Preparing…</div>
+<div id="result" aria-live="polite"></div>
+</section>
+<section class="chart">
+<div class="line"><h2>Emotion map</h2><span class="legend"><i></i> Selected</span></div>
+<svg id="plot" viewBox="0 0 480 330" aria-label="Valence and arousal by label">
+<g fill="none" stroke="var(--line)">
+<circle cx="240" cy="165" r="136" fill="var(--input)"/>
+<circle cx="240" cy="165" r="94" stroke-dasharray="4 5"/>
+<circle cx="240" cy="165" r="48" stroke-dasharray="4 5"/>
+<path d="M75 165H405 M240 24V306"/></g>
+<g text-anchor="middle" fill="var(--muted)" font-size="12">
+<text x="240" y="15">High activation</text><text x="240" y="325">Low activation</text>
+<text x="36" y="169">Unpleasant</text><text x="444" y="169">Pleasant</text></g>
+<g id="dots"></g></svg>
+<div id="inspect">Point to a dot to see its label.</div>
+<small>Left to right shows valence. Height shows arousal. Larger dots mean higher scores. Positions are illustrative. Neutral has no position.</small>
+</section>
+</div>
+<section class="scores"><div class="line"><h2>All 28 scores</h2><small>┃ Dev threshold</small></div>
+<p>Each label is selected at or above its own threshold. Scores are independent and needn't add up to 100%.</p>
+<div id="rows"></div></section>
+<section id="limits">
+<h2>Research demo · Not for clinical use</h2>
+<p>RoBERTa full, seed 42, learned from short English Reddit comments. It predicts how annotators might label text. Scores cannot establish what someone feels or diagnose a condition. Never use them for mental health decisions.</p>
+<p>Only the first 64 tokens including special tokens fit. Sarcasm, missing context, unfamiliar language and rare emotions can mislead the model. Noisy labels, Reddit demographics and annotator biases limit how well it generalizes.</p>
+<p><strong>Sarcasm example</strong> · The browser model labeled “oh great, another Monday” as <strong>admiration</strong>. It can miss the frustration behind a seemingly positive phrase.</p>
+<p>Performance across dialects and groups is unmeasured. Scores are unreliable as confidence estimates outside this test population. Do not use for screening, profiling, surveillance or decisions about individuals.</p>
+<p>Text stays in this browser. Avoid private information. The map uses hand-placed coordinates from the Gradio demo.</p>
+</section>
+</main></body></html>

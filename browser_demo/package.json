@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "@fontsource-variable/inter": "6.0.2",
+    "@fontsource-variable/space-grotesk": "6.0.2",
+    "@huggingface/transformers": "3.8.1",
+    "onnxruntime-web": "1.23.2"
+  }
+}

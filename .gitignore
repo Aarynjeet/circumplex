@@ -13,6 +13,10 @@ NRC-VAD-Lexicon*.txt
 thinking_traps.jsonl
 PROJECT_SUMMARY.md
 /phase2-private/
+/browser_demo/node_modules/
+/browser_demo/dist/
+*.onnx
+*.onnx.data
 # derived from the NRC VAD lexicon at runtime (`make vad`); not redistributed
 data/emotion_vad.csv
 

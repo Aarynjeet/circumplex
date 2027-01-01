@@ -1,0 +1,16 @@
+{
+  "run": "roberta_full_s42",
+  "cleaned_test_rows": 5379,
+  "pytorch_macro_f1": 0.5187499356423465,
+  "fp32_bytes": 496507768,
+  "int8": {
+    "chrome_macro_f1": 0.5155153432588058,
+    "drop": 0.0032345923835407353,
+    "changed_decisions": 482,
+    "tokenization_differences": 0,
+    "model_bytes": 125234871,
+    "sha256": "452973de4a8c4933df748ed2f22bdf510a903aa7a25cae142ff4dc04dcbb63ba"
+  },
+  "selected": "int8",
+  "runtime_bytes": 16426495
+}
